@@ -7,7 +7,6 @@ import {
   ChevronDown,
   Columns3,
   Copy,
-  Image as ImageIcon,
   Menu,
   MessageSquare,
   PanelLeftOpen,
@@ -26,7 +25,6 @@ import { AccessDeniedView } from './components/AccessDeniedView';
 import { AddUsersModal } from './components/AddUsersModal';
 import { AdminPage } from './components/AdminPage';
 import { AllChatsModal } from './components/AllChatsModal';
-import { BoardBackgroundModal } from './components/BoardBackgroundModal';
 import { BoardModal } from './components/BoardModal';
 import { CalendarTimelineView } from './components/CalendarTimelineView';
 import { ColumnSettingsModal } from './components/ColumnSettingsModal';
@@ -287,7 +285,6 @@ function WorkspaceApp() {
     createTab?: 'template' | 'clone' | 'import';
     cloneSourceBoardId?: string;
   } | null>(null);
-  const [bgModalOpen, setBgModalOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [allChatsOpen, setAllChatsOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -1414,20 +1411,6 @@ function WorkspaceApp() {
               </button>
             )}
 
-            {workspacePage !== 'admin' &&
-              activeBoard &&
-              (isAdmin || (activeBoard.ownerId === user.uid && !isArchived)) && (
-                <button
-                  type="button"
-                  onClick={() => setBgModalOpen(true)}
-                  aria-label="Board Background"
-                  title="Set board background"
-                  className="p-2 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors shrink-0"
-                >
-                  <ImageIcon className="w-4 h-4" />
-                </button>
-              )}
-
             {workspacePage !== 'admin' && activeBoard && (isAdmin || activeBoard.ownerId === user.uid) && (
               <button
                 type="button"
@@ -1922,19 +1905,6 @@ function WorkspaceApp() {
             }
           }}
           onClose={() => setBoardModalState(null)}
-        />
-      )}
-
-      {bgModalOpen && activeBoard && (
-        <BoardBackgroundModal
-          board={activeBoard}
-          backgrounds={boardBackgrounds}
-          canEdit={isAdmin || (activeBoard.ownerId === user.uid && !isArchived)}
-          isAdmin={isAdmin}
-          onOpenAdminBackgrounds={
-            isAdmin ? () => setWorkspacePage('admin') : undefined
-          }
-          onClose={() => setBgModalOpen(false)}
         />
       )}
 
