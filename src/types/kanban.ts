@@ -7,8 +7,27 @@ export type BuiltInBoardRole = 'viewer' | 'contributor' | 'editor' | 'manager';
 export type BoardRole = BuiltInBoardRole | 'custom';
 
 export const ID_REGEX = /^[a-zA-Z0-9_\-]+$/;
+export const CODE_REGEX = /^[A-Z0-9]{8}$/;
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'btuttle@orangeusd.org';
+export const BOOTSTRAP_ADMIN_EMAILS = [
+  'btuttle@orangeusd.org',
+  'tuttle1114@gmail.com',
+] as const;
+
+export const ALLOWED_SELF_JOIN_DOMAIN = 'orangeusd.org';
+
+export function isBootstrapAdminEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return (BOOTSTRAP_ADMIN_EMAILS as readonly string[]).includes(normalized);
+}
+
+export function isAllowedDomainEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return /^[^\s@/]+@orangeusd\.org$/.test(normalized);
+}
 
 export const LIMITS = {
   ID_MAX: 128,
@@ -39,7 +58,7 @@ export const LIMITS = {
   MESSAGE_TEXT_MAX: 1000,
   INVITE_LABEL_MAX: 60,
   WHITELIST_LABEL_MAX: 80,
-  ACCESS_CODE_MIN: 4,
+  CODE_LENGTH: 8,
   POSITION_MAX: 1000000,
 } as const;
 

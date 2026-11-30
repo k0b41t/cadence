@@ -19,10 +19,13 @@ import { isValidBoardBackgroundUrl, normalizeBoardBackgroundUrl } from './boardB
 import { isValidColumnColorValue, normalizeColumnColorValue } from './colorUtils';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
+  ALLOWED_SELF_JOIN_DOMAIN,
   BOARD_TEMPLATES,
-  BOOTSTRAP_ADMIN_EMAIL,
+  CODE_REGEX,
   hasAssignPermission,
   ID_REGEX,
+  isAllowedDomainEmail,
+  isBootstrapAdminEmail,
   LIMITS,
   type AccessCode,
   type AdminRecord,
@@ -226,9 +229,7 @@ export async function hashEmail(email: string): Promise<string> {
 }
 
 export async function checkIsAdmin(user: User): Promise<{ isAdmin: boolean; isBootstrapAdmin: boolean }> {
-  const isBootstrap =
-    Boolean(user.emailVerified) &&
-    user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+  const isBootstrap = Boolean(user.emailVerified) && isBootstrapAdminEmail(user.email);
   if (isBootstrap) {
     return { isAdmin: true, isBootstrapAdmin: true };
   }
@@ -322,33 +323,25 @@ export async function ensureUserAndStarterWorkspace(
     }
   }
 
-  // Register hashed email lookup so board creators can share boards by email without storing plaintext PII
+  // Register hashed email lookup (admins use this to promote/share by email without storing plaintext PII on public profiles)
   if (user.email && user.emailVerified) {
     const emailHash = await hashEmail(user.email);
     const lookupPath = `emailLookup/${emailHash}`;
     try {
       const lookupRef = doc(db, 'emailLookup', emailHash);
-      const lookupSnap = await getDoc(lookupRef);
-      if (!lookupSnap.exists()) {
-        await setDoc(lookupRef, {
-          emailHash,
-          uid: user.uid,
-          displayName,
-          updatedAt: serverTimestamp(),
-        });
-      } else if (lookupSnap.data()?.displayName !== displayName) {
-        await updateDoc(lookupRef, {
-          displayName,
-          updatedAt: serverTimestamp(),
-        });
-      }
+      await setDoc(lookupRef, {
+        emailHash,
+        uid: user.uid,
+        displayName,
+        updatedAt: serverTimestamp(),
+      });
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, lookupPath);
     }
   }
 
   // Ensure bootstrap admin also has an /admins/{uid} doc so tasks can be assigned to them securely
-  if (user.emailVerified && user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
+  if (user.emailVerified && isBootstrapAdminEmail(user.email)) {
     const adminPath = `admins/${user.uid}`;
     try {
       const adminSnap = await getDoc(doc(db, 'admins', user.uid));
@@ -1671,11 +1664,7 @@ export async function deleteBoard(boardId: string): Promise<void> {
       const invBatch = writeBatch(db);
       inviteSnaps.docs.forEach((i) => {
         const invData = i.data() as BoardInvite;
-        if (
-          invData.joinCode &&
-          ID_REGEX.test(invData.joinCode) &&
-          invData.joinCode.length >= LIMITS.ACCESS_CODE_MIN
-        ) {
+        if (invData.joinCode && ID_REGEX.test(invData.joinCode)) {
           codeIds.push(invData.joinCode);
         }
         invBatch.delete(i.ref);
@@ -2400,13 +2389,8 @@ export async function grantBoardAccessByEmail(
     }
     const msg = error instanceof Error ? error.message.toLowerCase() : '';
     if (msg.includes('permission') || msg.includes('insufficient')) {
-      if (!whitelistStatusKnown) {
-        throw new Error(
-          'This email has not signed in yet and you do not have permission to add new workspace users. Ask an Admin to whitelist them or share an Invite Link instead.'
-        );
-      }
       throw new Error(
-        'Only Admins or users with Board Creation permissions can auto-add new emails to the workspace. Share an Invite Link instead.'
+        'Direct email invites are restricted to Global Admins. Share an 8-character Board Join Code or Join Link instead.'
       );
     }
     handleFirestoreError(error, OperationType.WRITE, `whitelist/${emailKey}`);
@@ -2712,41 +2696,22 @@ export async function createBoardInvite(
   label: string,
   role: BoardRole,
   permissions: BoardPermissions,
-  customRoleName?: string,
-  customCode?: string
+  customRoleName?: string
 ): Promise<{ inviteId: string; joinCode: string }> {
   assertValidId(actorUid, 'userId');
   assertValidId(board.id, 'boardId');
 
-  const trimmedCustom = customCode?.trim() ?? '';
   let joinCode = '';
-  if (trimmedCustom) {
-    joinCode = normalizeBoardCodeId(trimmedCustom);
-    try {
-      const existingSnap = await getDoc(doc(db, 'boardCodes', joinCode));
-      if (existingSnap.exists()) {
-        throw new Error(
-          `Board code "${joinCode}" already exists. Choose another code or leave blank to auto-generate.`
-        );
-      }
-    } catch (error) {
-      if (error instanceof Error && error.message.includes('already exists')) {
-        throw error;
-      }
-      handleFirestoreError(error, OperationType.GET, `boardCodes/${joinCode}`);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const candidate = generateRandomBoardCode();
+    const snap = await getDoc(doc(db, 'boardCodes', candidate)).catch(() => null);
+    if (!snap || !snap.exists()) {
+      joinCode = candidate;
+      break;
     }
-  } else {
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const candidate = generateRandomBoardCode('BRD');
-      const snap = await getDoc(doc(db, 'boardCodes', candidate)).catch(() => null);
-      if (!snap || !snap.exists()) {
-        joinCode = candidate;
-        break;
-      }
-    }
-    if (!joinCode) {
-      joinCode = generateRandomBoardCode('BRD');
-    }
+  }
+  if (!joinCode) {
+    joinCode = generateRandomBoardCode();
   }
 
   const inviteId = generateId('inv');
@@ -2809,8 +2774,62 @@ export async function revokeBoardInvite(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
-  if (joinCode && ID_REGEX.test(joinCode) && joinCode.length >= LIMITS.ACCESS_CODE_MIN) {
+  if (joinCode && ID_REGEX.test(joinCode)) {
     await deleteDoc(doc(db, 'boardCodes', joinCode)).catch(() => {});
+  }
+}
+
+export async function setBoardInviteActive(
+  actorUid: string,
+  board: Board,
+  inviteId: string,
+  active: boolean,
+  joinCode?: string
+): Promise<void> {
+  assertValidId(actorUid, 'userId');
+  assertValidId(board.id, 'boardId');
+  assertValidId(inviteId, 'inviteId');
+  const path = `boards/${board.id}/invites/${inviteId}`;
+  try {
+    await updateDoc(doc(db, 'boards', board.id, 'invites', inviteId), {
+      active,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+  if (!active) {
+    if (joinCode && ID_REGEX.test(joinCode)) {
+      await deleteDoc(doc(db, 'boardCodes', joinCode)).catch(() => {});
+    }
+  } else if (joinCode && CODE_REGEX.test(joinCode)) {
+    await setDoc(doc(db, 'boardCodes', joinCode), {
+      id: joinCode,
+      boardId: board.id,
+      inviteId,
+      ownerId: board.ownerId,
+      createdBy: actorUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+  }
+}
+
+export async function deleteBoardInvite(
+  boardId: string,
+  inviteId: string,
+  joinCode?: string
+): Promise<void> {
+  assertValidId(boardId, 'boardId');
+  assertValidId(inviteId, 'inviteId');
+  if (joinCode && ID_REGEX.test(joinCode)) {
+    await deleteDoc(doc(db, 'boardCodes', joinCode)).catch(() => {});
+  }
+  const path = `boards/${boardId}/invites/${inviteId}`;
+  try {
+    await deleteDoc(doc(db, 'boards', boardId, 'invites', inviteId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -2921,6 +2940,12 @@ export async function tryWhitelistFromBoardInvite(
       throw error;
     }
     handleFirestoreError(error, OperationType.GET, whitelistPath);
+  }
+
+  if (!isAllowedDomainEmail(emailKey)) {
+    throw new Error(
+      `Self-enrollment via invite link is restricted to @${ALLOWED_SELF_JOIN_DOMAIN} accounts. Ask an administrator to whitelist your email first, then reopen this invite.`
+    );
   }
 
   const invitePath = `boards/${boardId}/invites/${inviteId}`;
@@ -3152,13 +3177,9 @@ export function normalizeEmailKey(rawEmail: string): string {
 
 export function normalizeAccessCodeId(rawCode: string): string {
   const normalized = rawCode.trim().toUpperCase();
-  if (
-    normalized.length < LIMITS.ACCESS_CODE_MIN ||
-    normalized.length > LIMITS.ID_MAX ||
-    !ID_REGEX.test(normalized)
-  ) {
+  if (!CODE_REGEX.test(normalized)) {
     throw new Error(
-      `Access codes must be ${LIMITS.ACCESS_CODE_MIN}-${LIMITS.ID_MAX} characters using only letters, numbers, hyphens, or underscores.`
+      `Access codes must be exactly ${LIMITS.CODE_LENGTH} characters using only letters and numbers.`
     );
   }
   return normalized;
@@ -3166,30 +3187,26 @@ export function normalizeAccessCodeId(rawCode: string): string {
 
 export function normalizeBoardCodeId(rawCode: string): string {
   const normalized = rawCode.trim().toUpperCase();
-  if (
-    normalized.length < LIMITS.ACCESS_CODE_MIN ||
-    normalized.length > LIMITS.ID_MAX ||
-    !ID_REGEX.test(normalized)
-  ) {
+  if (!CODE_REGEX.test(normalized)) {
     throw new Error(
-      `Board codes must be ${LIMITS.ACCESS_CODE_MIN}-${LIMITS.ID_MAX} characters using only letters, numbers, hyphens, or underscores.`
+      `Board codes must be exactly ${LIMITS.CODE_LENGTH} characters using only letters and numbers.`
     );
   }
   return normalized;
 }
 
-export function generateRandomAccessCode(prefix = 'CAD'): string {
-  const randomBytes = new Uint8Array(6);
+export function generateRandomAccessCode(): string {
+  const randomBytes = new Uint8Array(LIMITS.CODE_LENGTH);
   crypto.getRandomValues(randomBytes);
-  let suffix = '';
+  let code = '';
   for (let i = 0; i < randomBytes.length; i += 1) {
-    suffix += ACCESS_CODE_ALPHABET[randomBytes[i] % ACCESS_CODE_ALPHABET.length];
+    code += ACCESS_CODE_ALPHABET[randomBytes[i] % ACCESS_CODE_ALPHABET.length];
   }
-  return `${prefix}-${suffix}`;
+  return code;
 }
 
-export function generateRandomBoardCode(prefix = 'BRD'): string {
-  return generateRandomAccessCode(prefix);
+export function generateRandomBoardCode(): string {
+  return generateRandomAccessCode();
 }
 
 export async function checkUserWhitelistAccess(
@@ -3275,6 +3292,12 @@ export async function redeemAccessCode(
       throw error;
     }
     handleFirestoreError(error, OperationType.GET, whitelistPath);
+  }
+
+  if (!isAllowedDomainEmail(emailKey)) {
+    throw new Error(
+      `Only @${ALLOWED_SELF_JOIN_DOMAIN} accounts can join with an access code. Ask an administrator to whitelist your email address.`
+    );
   }
 
   const codePath = `accessCodes/${codeId}`;
@@ -3458,13 +3481,18 @@ export async function bulkAddWhitelistEmails(
 export async function bulkAddWhitelistByCreator(
   actorUid: string,
   rawText: string,
-  label: string
+  label: string,
+  isAdminActor = false
 ): Promise<{
   added: number;
   alreadyActive: number;
   paused: number;
+  externalBlocked: string[];
   invalid: string[];
 }> {
+  if (!isAdminActor) {
+    throw new Error('Only Global Admins can add users to the workspace whitelist.');
+  }
   assertValidId(actorUid, 'userId');
   const cleanLabel = sanitizeText(label, LIMITS.WHITELIST_LABEL_MAX);
   const tokens = rawText
@@ -3489,6 +3517,7 @@ export async function bulkAddWhitelistByCreator(
   }
 
   const emailsToAdd: string[] = [];
+  const externalBlocked: string[] = [];
   let alreadyActive = 0;
   let paused = 0;
 
@@ -3503,6 +3532,8 @@ export async function bulkAddWhitelistByCreator(
         } else {
           paused += 1;
         }
+      } else if (!isAdminActor && !isAllowedDomainEmail(emailKey)) {
+        externalBlocked.push(emailKey);
       } else {
         emailsToAdd.push(emailKey);
       }
@@ -3534,7 +3565,7 @@ export async function bulkAddWhitelistByCreator(
     }
   }
 
-  return { added, alreadyActive, paused, invalid };
+  return { added, alreadyActive, paused, externalBlocked, invalid };
 }
 
 export async function setWhitelistEntryActive(rawEmail: string, active: boolean): Promise<void> {
@@ -3595,21 +3626,26 @@ export function subscribeAccessCodes(onData: (codes: AccessCode[]) => void): Uns
 export async function createAccessCode(
   actorUid: string,
   label: string,
-  customCode?: string,
   canCreateBoards = false
 ): Promise<string> {
   assertValidId(actorUid, 'userId');
   const cleanLabel = sanitizeText(label, LIMITS.WHITELIST_LABEL_MAX);
-  const codeId = customCode?.trim()
-    ? normalizeAccessCodeId(customCode)
-    : generateRandomAccessCode();
+
+  let codeId = '';
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const candidate = generateRandomAccessCode();
+    const snap = await getDoc(doc(db, 'accessCodes', candidate)).catch(() => null);
+    if (!snap || !snap.exists()) {
+      codeId = candidate;
+      break;
+    }
+  }
+  if (!codeId) {
+    codeId = generateRandomAccessCode();
+  }
 
   const path = `accessCodes/${codeId}`;
   try {
-    const existingSnap = await getDoc(doc(db, 'accessCodes', codeId));
-    if (existingSnap.exists()) {
-      throw new Error(`Access code "${codeId}" already exists. Choose another code or leave blank to auto-generate.`);
-    }
     await setDoc(doc(db, 'accessCodes', codeId), {
       id: codeId,
       label: cleanLabel,
@@ -3620,9 +3656,6 @@ export async function createAccessCode(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    if (error instanceof Error && error.message.includes('already exists')) {
-      throw error;
-    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 
@@ -3630,7 +3663,8 @@ export async function createAccessCode(
 }
 
 export async function setAccessCodeActive(codeId: string, active: boolean): Promise<void> {
-  const cleanId = normalizeAccessCodeId(codeId);
+  const cleanId = codeId.trim().toUpperCase();
+  assertValidId(cleanId, 'accessCodeId');
   const path = `accessCodes/${cleanId}`;
   try {
     await updateDoc(doc(db, 'accessCodes', cleanId), {
@@ -3646,7 +3680,8 @@ export async function setAccessCodeCanCreateBoards(
   codeId: string,
   canCreateBoards: boolean
 ): Promise<void> {
-  const cleanId = normalizeAccessCodeId(codeId);
+  const cleanId = codeId.trim().toUpperCase();
+  assertValidId(cleanId, 'accessCodeId');
   const path = `accessCodes/${cleanId}`;
   try {
     await updateDoc(doc(db, 'accessCodes', cleanId), {
@@ -3659,7 +3694,8 @@ export async function setAccessCodeCanCreateBoards(
 }
 
 export async function deleteAccessCode(codeId: string): Promise<void> {
-  const cleanId = normalizeAccessCodeId(codeId);
+  const cleanId = codeId.trim().toUpperCase();
+  assertValidId(cleanId, 'accessCodeId');
   const path = `accessCodes/${cleanId}`;
   try {
     await deleteDoc(doc(db, 'accessCodes', cleanId));

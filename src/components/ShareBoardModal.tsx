@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Check, Clock, Copy, Link2, Plus, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
 import {
   createBoardInvite,
+  deleteBoardInvite,
   grantBoardAccessByEmail,
   grantBoardAccessByUid,
   revokeBoardAccess,
-  revokeBoardInvite,
   revokePendingBoardInvite,
+  setBoardInviteActive,
   subscribeBoardInvites,
   subscribeBoardPendingMembers,
   updateBoardCustomRoles,
@@ -31,6 +32,7 @@ import {
 
 interface ShareBoardModalProps {
   uid: string;
+  isAdmin?: boolean;
   board: Board;
   members: BoardMember[];
   canManageSharing: boolean;
@@ -69,6 +71,7 @@ const RESERVED_ROLE_NAMES = new Set([
 
 export function ShareBoardModal({
   uid,
+  isAdmin = false,
   board,
   members,
   canManageSharing,
@@ -88,7 +91,6 @@ export function ShareBoardModal({
   });
 
   const [inviteLabel, setInviteLabel] = useState('');
-  const [inviteCustomCode, setInviteCustomCode] = useState('');
   const [invitePerms, setInvitePerms] = useState<BoardPermissions>({
     ...ROLE_PRESETS.contributor.permissions,
   });
@@ -113,12 +115,14 @@ export function ShareBoardModal({
   useEffect(() => {
     if (!canManageSharing) return;
     const unsubInvites = subscribeBoardInvites(board.id, setInvites);
-    const unsubPending = subscribeBoardPendingMembers(board.id, setPendingMembers);
+    const unsubPending = isAdmin
+      ? subscribeBoardPendingMembers(board.id, setPendingMembers)
+      : () => {};
     return () => {
       unsubInvites();
       unsubPending();
     };
-  }, [board.id, canManageSharing]);
+  }, [board.id, canManageSharing, isAdmin]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -345,12 +349,10 @@ export function ShareBoardModal({
         inviteLabel,
         resolvedInviteRole.role,
         invitePerms,
-        resolvedInviteRole.customRoleName,
-        inviteCustomCode
+        resolvedInviteRole.customRoleName
       );
       setInviteLabel('');
-      setInviteCustomCode('');
-      setSuccessMsg(`Created board invite code ${created.joinCode}.`);
+      setSuccessMsg(`Created 8-character board invite code ${created.joinCode}.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to create board invite.');
     } finally {
@@ -372,7 +374,14 @@ export function ShareBoardModal({
     return `${base}?join=${encodeURIComponent(board.id)}&code=${encodeURIComponent(invite.id)}`;
   };
 
-  const activeInvites = invites.filter((i) => i.active);
+  const sortedInvites = useMemo(
+    () =>
+      [...invites].sort((a, b) => {
+        if (a.active !== b.active) return a.active ? -1 : 1;
+        return (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0);
+      }),
+    [invites]
+  );
 
   const renderRoleOptions = (currentSelectValue: string) => (
     <>
@@ -442,7 +451,13 @@ export function ShareBoardModal({
             </div>
           )}
 
-          {canManageSharing && board.status === 'active' && (
+          {canManageSharing && board.status === 'active' && !isAdmin && (
+            <div className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Generate an <span className="font-semibold text-slate-900 dark:text-slate-100">8-character Board Join Code or Join Link</span> below to invite collaborators. Direct email lookup and workspace whitelisting are restricted to Global Admins.
+            </div>
+          )}
+
+          {canManageSharing && board.status === 'active' && isAdmin && (
             <form
               onSubmit={handleGrantAccess}
               className="bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-4"
@@ -680,7 +695,7 @@ export function ShareBoardModal({
               })}
             </div>
 
-            {canManageSharing && pendingMembers.length > 0 && (
+            {canManageSharing && isAdmin && pendingMembers.length > 0 && (
               <div className="space-y-2 pt-2">
                 <div className="flex items-center justify-between">
                   <h4 className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
@@ -860,7 +875,7 @@ export function ShareBoardModal({
                   className="space-y-3 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5"
                 >
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                    <div className="sm:col-span-4">
+                    <div className="sm:col-span-5">
                       <input
                         type="text"
                         maxLength={LIMITS.INVITE_LABEL_MAX}
@@ -870,18 +885,7 @@ export function ShareBoardModal({
                         className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100"
                       />
                     </div>
-                    <div className="sm:col-span-3">
-                      <input
-                        type="text"
-                        maxLength={LIMITS.ID_MAX}
-                        value={inviteCustomCode}
-                        onChange={(e) => setInviteCustomCode(e.target.value.toUpperCase())}
-                        placeholder="Code: Auto"
-                        aria-label="Custom board invite code (optional)"
-                        className="w-full px-3 py-1.5 text-xs font-mono uppercase bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:normal-case placeholder:font-sans"
-                      />
-                    </div>
-                    <div className="sm:col-span-3">
+                    <div className="sm:col-span-4">
                       <select
                         aria-label="Invite link role"
                         value={resolvedInviteRole.selectValue}
@@ -891,13 +895,13 @@ export function ShareBoardModal({
                         {renderRoleOptions(resolvedInviteRole.selectValue)}
                       </select>
                     </div>
-                    <div className="sm:col-span-2">
+                    <div className="sm:col-span-3">
                       <button
                         type="submit"
                         disabled={creatingInvite}
                         className="w-full px-3 py-1.5 text-xs font-medium text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 disabled:opacity-50 rounded-lg whitespace-nowrap"
                       >
-                        {creatingInvite ? 'Creating...' : 'Create'}
+                        {creatingInvite ? 'Creating...' : 'Generate 8-Char'}
                       </button>
                     </div>
                   </div>
@@ -919,9 +923,9 @@ export function ShareBoardModal({
                 </form>
               )}
 
-              {activeInvites.length > 0 && (
+              {sortedInvites.length > 0 && (
                 <ul className="space-y-2">
-                  {activeInvites.map((inv) => {
+                  {sortedInvites.map((inv) => {
                     const resolvedInvRole = resolveRoleFromPermissions(inv, customRoles);
                     const invRoleLabel =
                       resolvedInvRole.selectValue === 'custom' && inv.customRoleName
@@ -938,8 +942,19 @@ export function ShareBoardModal({
                       >
                         <div className="min-w-0 space-y-0.5">
                           {inv.joinCode && (
-                            <div className="font-mono text-sm font-bold tracking-wide text-slate-900 dark:text-slate-100">
-                              {inv.joinCode}
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-sm font-bold tracking-wide text-slate-900 dark:text-slate-100">
+                                {inv.joinCode}
+                              </span>
+                              <span
+                                className={`text-[11px] font-medium ${
+                                  inv.active
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-amber-600 dark:text-amber-400'
+                                }`}
+                              >
+                                {inv.active ? 'Active' : 'Paused'}
+                              </span>
                             </div>
                           )}
                           <div className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
@@ -953,7 +968,7 @@ export function ShareBoardModal({
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          {inv.joinCode && (
+                          {inv.active && inv.joinCode && (
                             <button
                               type="button"
                               onClick={() => copyInviteText(`code:${inv.id}`, inv.joinCode!)}
@@ -972,29 +987,40 @@ export function ShareBoardModal({
                               )}
                             </button>
                           )}
+                          {inv.active && (
+                            <button
+                              type="button"
+                              onClick={() => copyInviteText(`link:${inv.id}`, joinUrl)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-md transition-colors whitespace-nowrap"
+                            >
+                              {copiedLink ? (
+                                <>
+                                  <Check className="w-3 h-3" />
+                                  <span>Copied Link</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Link2 className="w-3 h-3" />
+                                  <span>Copy Join Link</span>
+                                </>
+                              )}
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => copyInviteText(`link:${inv.id}`, joinUrl)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-md transition-colors whitespace-nowrap"
+                            onClick={() =>
+                              setBoardInviteActive(uid, board, inv.id, !inv.active, inv.joinCode)
+                            }
+                            className="text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 whitespace-nowrap"
                           >
-                            {copiedLink ? (
-                              <>
-                                <Check className="w-3 h-3" />
-                                <span>Copied Link</span>
-                              </>
-                            ) : (
-                              <>
-                                <Link2 className="w-3 h-3" />
-                                <span>Copy Join Link</span>
-                              </>
-                            )}
+                            {inv.active ? 'Pause' : 'Activate'}
                           </button>
                           <button
                             type="button"
-                            onClick={() => revokeBoardInvite(board.id, inv.id, inv.joinCode)}
+                            onClick={() => deleteBoardInvite(board.id, inv.id, inv.joinCode)}
                             className="text-xs text-red-600 dark:text-red-400 hover:underline whitespace-nowrap"
                           >
-                            Revoke
+                            Delete
                           </button>
                         </div>
                       </li>

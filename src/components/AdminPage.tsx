@@ -31,7 +31,7 @@ import {
   upsertWhitelistEntry,
 } from '../lib/kanbanService';
 import {
-  BOOTSTRAP_ADMIN_EMAIL,
+  BOOTSTRAP_ADMIN_EMAILS,
   LIMITS,
   type AccessCode,
   type AdminRecord,
@@ -76,7 +76,6 @@ export function AdminPage({
 
   // Access code generator state
   const [codeLabelInput, setCodeLabelInput] = useState('');
-  const [customCodeInput, setCustomCodeInput] = useState('');
   const [codeAllowBoardCreate, setCodeAllowBoardCreate] = useState(false);
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeFeedback, setCodeFeedback] = useState<{
@@ -253,14 +252,12 @@ export function AdminPage({
       const generatedId = await createAccessCode(
         uid,
         codeLabelInput,
-        customCodeInput,
         codeAllowBoardCreate
       );
       setCodeFeedback({
         kind: 'success',
-        text: `Created join access code ${generatedId}. Anyone who signs in with it is automatically whitelisted.`,
+        text: `Created 8-character join code ${generatedId}. Verified @orangeusd.org users who sign in with it are automatically whitelisted.`,
       });
-      setCustomCodeInput('');
       setCodeLabelInput('');
     } catch (err) {
       setCodeFeedback({
@@ -593,20 +590,25 @@ export function AdminPage({
 
               {/* Whitelist Entries Table */}
               <div className="border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-200 dark:divide-slate-800 max-h-[420px] overflow-y-auto">
-                {/* Permanent Bootstrap Admin Row */}
-                <div className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs bg-slate-50/70 dark:bg-slate-950/50">
-                  <div className="min-w-0">
-                    <div className="font-mono font-medium text-slate-900 dark:text-slate-100 truncate">
-                      {BOOTSTRAP_ADMIN_EMAIL}
+                {/* Permanent Bootstrap Admin Rows */}
+                {BOOTSTRAP_ADMIN_EMAILS.map((adminEmail) => (
+                  <div
+                    key={adminEmail}
+                    className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs bg-slate-50/70 dark:bg-slate-950/50"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono font-medium text-slate-900 dark:text-slate-100 truncate">
+                        {adminEmail}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Active · Bootstrap Global Admin
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Active · Bootstrap Workspace Owner
-                    </div>
+                    <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap shrink-0">
+                      Permanent
+                    </span>
                   </div>
-                  <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap shrink-0">
-                    Permanent
-                  </span>
-                </div>
+                ))}
 
                 {filteredWhitelist.length === 0 ? (
                   <div className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -710,7 +712,7 @@ export function AdminPage({
                     Join Access Codes
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Anyone who signs in with an active code is added to the whitelist automatically.
+                    Random 8-character codes auto-whitelist verified @orangeusd.org users. External emails must be whitelisted directly.
                   </p>
                 </div>
               </div>
@@ -734,30 +736,15 @@ export function AdminPage({
                     <label htmlFor="code-label-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                       Cohort / Group Label (Applied on Join)
                     </label>
-                    <input
-                      id="code-label-input"
-                      type="text"
-                      maxLength={LIMITS.WHITELIST_LABEL_MAX}
-                      value={codeLabelInput}
-                      onChange={(e) => setCodeLabelInput(e.target.value)}
-                      placeholder="e.g. Period 3 · Spring 2026"
-                      className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="custom-code-input" className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                      Custom Code (Optional — leave blank to auto-generate)
-                    </label>
                     <div className="flex items-center gap-2">
                       <input
-                        id="custom-code-input"
+                        id="code-label-input"
                         type="text"
-                        maxLength={LIMITS.ID_MAX}
-                        value={customCodeInput}
-                        onChange={(e) => setCustomCodeInput(e.target.value.toUpperCase())}
-                        placeholder="Auto (e.g. CAD-8K2M9P)"
-                        className="flex-1 px-3 py-2 text-xs font-mono uppercase bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:normal-case focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        maxLength={LIMITS.WHITELIST_LABEL_MAX}
+                        value={codeLabelInput}
+                        onChange={(e) => setCodeLabelInput(e.target.value)}
+                        placeholder="e.g. Period 3 · Spring 2026"
+                        className="flex-1 px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                       />
                       <button
                         type="submit"
@@ -765,7 +752,7 @@ export function AdminPage({
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
                       >
                         <KeyRound className="w-3.5 h-3.5" />
-                        <span>{codeBusy ? 'Creating...' : 'Generate Code'}</span>
+                        <span>{codeBusy ? 'Creating...' : 'Generate 8-Char Code'}</span>
                       </button>
                     </div>
                   </div>
@@ -777,7 +764,7 @@ export function AdminPage({
                       onChange={(e) => setCodeAllowBoardCreate(e.target.checked)}
                       className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
                     />
-                    <span>Allow users joining with this code to create boards</span>
+                    <span>Allow @orangeusd.org users joining with this code to create boards</span>
                   </label>
                 </form>
 
@@ -907,7 +894,7 @@ export function AdminPage({
               <div className="p-5 space-y-4">
                 {!isBootstrapAdmin ? (
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    You have active global admin privileges. Only the primary workspace owner ({BOOTSTRAP_ADMIN_EMAIL}) can list, promote, or revoke global admins.
+                    You have active global admin privileges. Only the primary bootstrap admins ({BOOTSTRAP_ADMIN_EMAILS.join(' / ')}) can list, promote, or revoke global admins.
                   </p>
                 ) : (
                   <>
@@ -949,19 +936,21 @@ export function AdminPage({
                     </form>
 
                     <div className="border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-200 dark:divide-slate-800">
-                      <div className="px-3.5 py-2.5 flex items-center justify-between text-xs">
-                        <div>
-                          <div className="font-medium text-slate-900 dark:text-slate-100">
-                            {BOOTSTRAP_ADMIN_EMAIL}
+                      {BOOTSTRAP_ADMIN_EMAILS.map((adminEmail) => (
+                        <div key={adminEmail} className="px-3.5 py-2.5 flex items-center justify-between text-xs">
+                          <div>
+                            <div className="font-medium text-slate-900 dark:text-slate-100">
+                              {adminEmail}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Bootstrap Global Admin
+                            </div>
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            Bootstrap owner
-                          </div>
+                          <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400">
+                            Permanent
+                          </span>
                         </div>
-                        <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400">
-                          Permanent
-                        </span>
-                      </div>
+                      ))}
 
                       {admins.map((adm) => (
                         <div key={adm.uid} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">

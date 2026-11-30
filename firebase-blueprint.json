@@ -107,10 +107,10 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Uppercase/alphanumeric join code document ID.",
-          "minLength": 4,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+          "description": "Randomly generated 8-character uppercase alphanumeric join code document ID.",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]{8}$"
         },
         "label": {
           "type": "string",
@@ -511,10 +511,10 @@
         },
         "joinCode": {
           "type": "string",
-          "description": "Optional short uppercase join code mapped via /boardCodes/{codeId}.",
-          "minLength": 4,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+          "description": "Randomly generated 8-character uppercase join code mapped via /boardCodes/{codeId}.",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]{8}$"
         },
         "ownerId": {
           "type": "string",
@@ -603,10 +603,10 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Short uppercase/alphanumeric board join code document ID.",
-          "minLength": 4,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
+          "description": "Randomly generated 8-character uppercase alphanumeric board join code document ID.",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[A-Z0-9]{8}$"
         },
         "boardId": {
           "type": "string",

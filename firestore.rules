@@ -18,7 +18,9 @@ service cloud.firestore {
     }
 
     function isBootstrapAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'btuttle@orangeusd.org';
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() in ['btuttle@orangeusd.org', 'tuttle1114@gmail.com'];
     }
 
     function isAdmin() {
@@ -40,6 +42,23 @@ service cloud.firestore {
         && emailKey.size() <= 254
         && emailKey == emailKey.lower()
         && emailKey.matches('^[^@\\s/]+@[^@\\s/]+\\.[^@\\s/]+$');
+    }
+
+    function isAllowedDomainEmailKey(emailKey) {
+      return isValidEmailKey(emailKey)
+        && emailKey.matches('^[^@\\s/]+@orangeusd\\.org$');
+    }
+
+    function isAllowedDomainUser() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && isAllowedDomainEmailKey(request.auth.token.email.lower());
+    }
+
+    function isValidEightCharCode(code) {
+      return code is string
+        && code.size() == 8
+        && code.matches('^[A-Z0-9]{8}$');
     }
 
     function whitelistDoc(emailKey) {
@@ -360,7 +379,7 @@ service cloud.firestore {
     }
 
     function isValidAccessCode(data, codeId) {
-      return data.id is string && data.id == codeId && isValidId(data.id) && data.id.size() >= 4
+      return data.id is string && data.id == codeId && isValidId(data.id)
         && data.label is string && data.label.size() <= 80
         && data.active is bool
         && (!('canCreateBoards' in data) || data.canCreateBoards is bool)
@@ -497,7 +516,7 @@ service cloud.firestore {
       return data.id is string && data.id == inviteId && isValidId(data.id)
         && data.boardId is string && data.boardId == boardId && isValidId(data.boardId)
         && (!('boardTitle' in data) || (data.boardTitle is string && data.boardTitle.size() >= 1 && data.boardTitle.size() <= 80))
-        && (!('joinCode' in data) || (isValidId(data.joinCode) && data.joinCode.size() >= 4))
+        && (!('joinCode' in data) || isValidId(data.joinCode))
         && data.ownerId is string && isValidId(data.ownerId)
         && data.createdBy is string && isValidId(data.createdBy)
         && data.label is string && data.label.size() <= 60
@@ -514,7 +533,7 @@ service cloud.firestore {
     }
 
     function isValidBoardCode(data, codeId) {
-      return data.id is string && data.id == codeId && isValidId(data.id) && data.id.size() >= 4
+      return data.id is string && data.id == codeId && isValidId(data.id)
         && data.boardId is string && isValidId(data.boardId)
         && data.inviteId is string && isValidId(data.inviteId)
         && data.ownerId is string && isValidId(data.ownerId)
@@ -676,11 +695,11 @@ service cloud.firestore {
     // Admin-Generated Workspace Access Codes (No Non-Admin List)
     // -------------------------------------------------------------------------
     match /accessCodes/{codeId} {
-      allow get: if isSignedIn() && isValidId(codeId) && codeId.size() >= 4;
+      allow get: if (isAllowedWorkspaceUser() || isAllowedDomainUser()) && isValidEightCharCode(codeId);
       allow list: if isSignedIn() && isAdmin();
 
       allow create: if isAdmin()
-        && isValidId(codeId) && codeId.size() >= 4
+        && isValidEightCharCode(codeId)
         && incoming().keys().hasAll(['id', 'label', 'active', 'createdBy', 'createdAt', 'updatedAt'])
         && incoming().keys().hasOnly(['id', 'label', 'active', 'canCreateBoards', 'createdBy', 'createdAt', 'updatedAt'])
         && isValidAccessCode(incoming(), codeId)
@@ -689,7 +708,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
 
       allow update: if isAdmin()
-        && isValidId(codeId) && codeId.size() >= 4
+        && isValidId(codeId)
         && isValidAccessCode(incoming(), codeId)
         && incoming().id == existing().id
         && incoming().createdBy == existing().createdBy
@@ -737,11 +756,11 @@ service cloud.firestore {
     // Short Board Join Codes (Direct Get Only, Zero Enumeration)
     // -------------------------------------------------------------------------
     match /boardCodes/{codeId} {
-      allow get: if isSignedIn() && isValidId(codeId) && codeId.size() >= 4;
+      allow get: if (isAllowedWorkspaceUser() || isAllowedDomainUser()) && isValidEightCharCode(codeId);
       allow list: if false;
 
       allow create: if isAllowedWorkspaceUser()
-        && isValidId(codeId) && codeId.size() >= 4
+        && isValidEightCharCode(codeId)
         && incoming().keys().hasAll(['id', 'boardId', 'inviteId', 'ownerId', 'createdBy', 'createdAt', 'updatedAt'])
         && incoming().keys().hasOnly(['id', 'boardId', 'inviteId', 'ownerId', 'createdBy', 'createdAt', 'updatedAt'])
         && isValidBoardCode(incoming(), codeId)
@@ -765,7 +784,6 @@ service cloud.firestore {
     match /whitelist/{emailKey} {
       allow get: if isSignedIn() && isValidEmailKey(emailKey) && (
         isAdmin() ||
-        canUserCreateBoards() ||
         (isVerifiedUser() && request.auth.token.email is string && request.auth.token.email.lower() == emailKey)
       );
       allow list: if isSignedIn() && isAdmin();
@@ -781,22 +799,15 @@ service cloud.firestore {
             && incoming().keys().hasOnly(['email', 'label', 'active', 'canCreateBoards', 'addedBy', 'inviteCode', 'boardInviteBoardId', 'boardInviteId', 'createdAt', 'updatedAt'])
             && incoming().addedBy == request.auth.uid
           ) || (
-            canUserCreateBoards()
-            && incoming().keys().hasAll(['email', 'label', 'active', 'canCreateBoards', 'addedBy', 'createdAt', 'updatedAt'])
-            && incoming().keys().hasOnly(['email', 'label', 'active', 'canCreateBoards', 'addedBy', 'createdAt', 'updatedAt'])
-            && incoming().active == true
-            && incoming().canCreateBoards == false
-            && incoming().addedBy == request.auth.uid
-          ) || (
             isVerifiedUser()
             && request.auth.token.email is string
             && request.auth.token.email.lower() == emailKey
+            && isAllowedDomainEmailKey(emailKey)
             && incoming().keys().hasAll(['email', 'label', 'active', 'canCreateBoards', 'addedBy', 'inviteCode', 'createdAt', 'updatedAt'])
             && incoming().keys().hasOnly(['email', 'label', 'active', 'canCreateBoards', 'addedBy', 'inviteCode', 'createdAt', 'updatedAt'])
             && incoming().active == true
             && incoming().addedBy == request.auth.uid
-            && isValidId(incoming().inviteCode)
-            && incoming().inviteCode.size() >= 4
+            && isValidEightCharCode(incoming().inviteCode)
             && exists(/databases/$(database)/documents/accessCodes/$(incoming().inviteCode))
             && get(/databases/$(database)/documents/accessCodes/$(incoming().inviteCode)).data.active == true
             && incoming().label == get(/databases/$(database)/documents/accessCodes/$(incoming().inviteCode)).data.label
@@ -805,6 +816,7 @@ service cloud.firestore {
             isVerifiedUser()
             && request.auth.token.email is string
             && request.auth.token.email.lower() == emailKey
+            && isAllowedDomainEmailKey(emailKey)
             && incoming().keys().hasAll(['email', 'label', 'active', 'canCreateBoards', 'addedBy', 'boardInviteBoardId', 'boardInviteId', 'createdAt', 'updatedAt'])
             && incoming().keys().hasOnly(['email', 'label', 'active', 'canCreateBoards', 'addedBy', 'boardInviteBoardId', 'boardInviteId', 'createdAt', 'updatedAt'])
             && incoming().active == true
@@ -837,7 +849,6 @@ service cloud.firestore {
       match /pendingBoards/{boardId} {
         allow get: if isSignedIn() && isValidEmailKey(emailKey) && isValidId(boardId) && (
           isAdmin() ||
-          isBoardOwner(boardId) ||
           (isVerifiedUser() && request.auth.token.email is string && request.auth.token.email.lower() == emailKey)
         );
         allow list: if isSignedIn() && isValidEmailKey(emailKey) && (
@@ -845,7 +856,7 @@ service cloud.firestore {
           (isVerifiedUser() && request.auth.token.email is string && request.auth.token.email.lower() == emailKey)
         );
 
-        allow create: if isAllowedWorkspaceUser()
+        allow create: if isAdmin()
           && isValidEmailKey(emailKey)
           && isValidId(boardId)
           && incoming().keys().hasAll(['boardId', 'email', 'emailHash', 'boardTitle', 'ownerId', 'createdBy', 'role', 'canCreateTasks', 'canEditTasks', 'canDeleteTasks', 'canManageColumns', 'createdAt', 'updatedAt'])
@@ -855,10 +866,9 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && boardExists(boardId)
-          && incoming().ownerId == getBoard(boardId).data.ownerId
-          && (isAdmin() || (isBoardOwner(boardId) && isBoardActive(boardId)));
+          && incoming().ownerId == getBoard(boardId).data.ownerId;
 
-        allow update: if isAllowedWorkspaceUser()
+        allow update: if isAdmin()
           && isValidEmailKey(emailKey)
           && isValidId(boardId)
           && isValidPendingBoardGrant(incoming(), emailKey, boardId)
@@ -868,7 +878,6 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && (isAdmin() || (isBoardOwner(boardId) && isBoardActive(boardId)))
           && incoming().diff(existing()).affectedKeys().hasOnly(['boardTitle', 'role', 'customRoleName', 'canCreateTasks', 'canEditTasks', 'canDeleteTasks', 'canManageColumns', 'canAssignTasks', 'updatedAt']);
 
         allow delete: if isSignedIn()
@@ -876,17 +885,16 @@ service cloud.firestore {
           && isValidId(boardId)
           && (
             isAdmin() ||
-            isBoardOwner(boardId) ||
             (isVerifiedUser() && request.auth.token.email is string && request.auth.token.email.lower() == emailKey)
           );
       }
     }
 
     // -------------------------------------------------------------------------
-    // Hashed Email Lookup (Zero Plaintext PII, No List)
+    // Hashed Email Lookup (Zero Plaintext PII, Admin Get Only, No List)
     // -------------------------------------------------------------------------
     match /emailLookup/{emailHash} {
-      allow get: if isSignedIn() && emailHash.size() == 64 && emailHash.matches('^[a-f0-9]{64}$');
+      allow get: if isAdmin() && emailHash.size() == 64 && emailHash.matches('^[a-f0-9]{64}$');
       allow list: if false;
 
       allow create: if isAllowedWorkspaceUser()
@@ -1141,7 +1149,7 @@ service cloud.firestore {
           resource.data.ownerId == request.auth.uid
         );
 
-        allow create: if isAllowedWorkspaceUser()
+        allow create: if isAdmin()
           && isValidId(boardId)
           && emailHash.size() == 64 && emailHash.matches('^[a-f0-9]{64}$')
           && incoming().keys().hasAll(['emailHash', 'boardId', 'ownerId', 'createdBy', 'maskedEmail', 'role', 'createdAt', 'updatedAt'])
@@ -1151,10 +1159,9 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && boardExists(boardId)
-          && incoming().ownerId == getBoard(boardId).data.ownerId
-          && (isAdmin() || (isBoardOwner(boardId) && isBoardActive(boardId)));
+          && incoming().ownerId == getBoard(boardId).data.ownerId;
 
-        allow update: if isAllowedWorkspaceUser()
+        allow update: if isAdmin()
           && isValidId(boardId)
           && emailHash.size() == 64 && emailHash.matches('^[a-f0-9]{64}$')
           && isValidPendingMemberNotice(incoming(), boardId, emailHash)
@@ -1163,7 +1170,6 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && (isAdmin() || (isBoardOwner(boardId) && isBoardActive(boardId)))
           && incoming().diff(existing()).affectedKeys().hasOnly(['maskedEmail', 'role', 'customRoleName', 'updatedAt']);
 
         allow delete: if isAllowedWorkspaceUser()
@@ -1176,15 +1182,16 @@ service cloud.firestore {
       // Board Invites Subcollection
       // -----------------------------------------------------------------------
       match /invites/{inviteId} {
-        allow get: if isSignedIn() && isValidId(boardId) && isValidId(inviteId);
+        allow get: if (isAllowedWorkspaceUser() || isAllowedDomainUser()) && isValidId(boardId) && isValidId(inviteId);
         allow list: if isSignedIn() && (isBootstrapAdmin() || resource.data.ownerId == request.auth.uid);
 
         allow create: if isAllowedWorkspaceUser()
           && isValidId(boardId)
           && isValidId(inviteId)
-          && incoming().keys().hasAll(['id', 'boardId', 'ownerId', 'createdBy', 'label', 'role', 'canCreateTasks', 'canEditTasks', 'canDeleteTasks', 'canManageColumns', 'active', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasAll(['id', 'boardId', 'joinCode', 'ownerId', 'createdBy', 'label', 'role', 'canCreateTasks', 'canEditTasks', 'canDeleteTasks', 'canManageColumns', 'active', 'createdAt', 'updatedAt'])
           && incoming().keys().hasOnly(['id', 'boardId', 'boardTitle', 'joinCode', 'ownerId', 'createdBy', 'label', 'role', 'customRoleName', 'canCreateTasks', 'canEditTasks', 'canDeleteTasks', 'canManageColumns', 'canAssignTasks', 'active', 'createdAt', 'updatedAt'])
           && isValidBoardInvite(incoming(), boardId, inviteId)
+          && isValidEightCharCode(incoming().joinCode)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time

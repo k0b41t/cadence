@@ -451,10 +451,10 @@ await ensureUserAndStarterWorkspace(nextUser, adminStatus.isAdmin || wlStatus.ca
         ],
       },
       {
-        heading: '2. Dedicated Admin Page & Join Access Codes',
+        heading: '2. Dedicated Admin Page & 8-Char Join Access Codes',
         paragraphs: [
-          'Admins (starting with btuttle@orangeusd.org) open Workspace Admin from the top bar or Sidebar to add single emails, bulk-paste rosters, toggle Create boards or Pause/Resume per account, generate join codes with preset permissions, and manage Global Admins.',
-          'Clicking Copy Join Link copies a ?access=CODE URL that activates the verified user into /whitelist using the code’s cohort label and canCreateBoards setting.',
+          'Admins (starting with btuttle@orangeusd.org and tuttle1114@gmail.com) open Workspace Admin from the top bar or Sidebar to add single emails, bulk-paste rosters, toggle Create boards or Pause/Resume per account, generate random 8-character join codes with preset permissions, and manage Global Admins.',
+          'Clicking Copy Join Link copies a ?access=CODE URL that activates verified @orangeusd.org users into /whitelist using the code’s cohort label and canCreateBoards setting. Users outside @orangeusd.org must be explicitly added to /whitelist by an Admin.',
         ],
       },
       {

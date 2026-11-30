@@ -7,7 +7,7 @@ import {
   resolveBoardCode,
   type BoardInvitePreview,
 } from '../lib/kanbanService';
-import { hasAssignPermission, ID_REGEX, LIMITS, ROLE_PRESETS } from '../types/kanban';
+import { CODE_REGEX, hasAssignPermission, ROLE_PRESETS } from '../types/kanban';
 
 interface JoinBoardModalProps {
   user: User;
@@ -37,12 +37,7 @@ export function parseJoinInput(raw: string): ParsedBoardJoinInput | null {
         const [boardId, inviteId] = b.split(':').map((s) => s.trim());
         if (boardId && inviteId) return { kind: 'ids', boardId, inviteId };
       }
-      if (
-        b &&
-        b.length >= LIMITS.ACCESS_CODE_MIN &&
-        b.length <= LIMITS.ID_MAX &&
-        ID_REGEX.test(b)
-      ) {
+      if (b && CODE_REGEX.test(b.toUpperCase())) {
         return { kind: 'code', code: b.toUpperCase() };
       }
     }
@@ -55,11 +50,7 @@ export function parseJoinInput(raw: string): ParsedBoardJoinInput | null {
     if (boardId && inviteId) return { kind: 'ids', boardId, inviteId };
   }
 
-  if (
-    trimmed.length >= LIMITS.ACCESS_CODE_MIN &&
-    trimmed.length <= LIMITS.ID_MAX &&
-    ID_REGEX.test(trimmed)
-  ) {
+  if (CODE_REGEX.test(trimmed.toUpperCase())) {
     return { kind: 'code', code: trimmed.toUpperCase() };
   }
 
@@ -153,7 +144,7 @@ export function JoinBoardModal({
     if (joining) return;
 
     if (!parsedInput) {
-      setErrorMsg('Enter a valid Board Code (e.g. BRD-8K2M9P) or paste a board invite link.');
+      setErrorMsg('Enter an 8-character Board Code (e.g. 8K2M9P4Q) or paste a board invite link.');
       return;
     }
 
@@ -234,11 +225,11 @@ export function JoinBoardModal({
                 setRawCode(e.target.value);
                 if (errorMsg) setErrorMsg(null);
               }}
-              placeholder="e.g. BRD-8K2M9P or paste join link"
+              placeholder="e.g. 8K2M9P4Q or paste join link"
               className="w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Enter a short board code from the board creator or paste the full join URL.
+              Enter an 8-character board code from the board creator or paste the full join URL.
             </p>
           </div>
 

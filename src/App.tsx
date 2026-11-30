@@ -22,7 +22,6 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { AccessDeniedView } from './components/AccessDeniedView';
-import { AddUsersModal } from './components/AddUsersModal';
 import { AdminPage } from './components/AdminPage';
 import { AllChatsModal } from './components/AllChatsModal';
 import { BoardModal } from './components/BoardModal';
@@ -84,8 +83,8 @@ import {
   updateUserTheme,
 } from './lib/kanbanService';
 import {
+  CODE_REGEX,
   hasAssignPermission,
-  ID_REGEX,
   isColumnReviewGated,
   LIMITS,
   resolveRoleFromPermissions,
@@ -149,8 +148,7 @@ function readStoredPendingJoin(): PendingBoardJoinTarget | null {
     };
     if (
       typeof parsed.boardCode === 'string' &&
-      parsed.boardCode.trim().length >= LIMITS.ACCESS_CODE_MIN &&
-      ID_REGEX.test(parsed.boardCode.trim())
+      CODE_REGEX.test(parsed.boardCode.trim().toUpperCase())
     ) {
       return { boardCode: parsed.boardCode.trim().toUpperCase() };
     }
@@ -194,12 +192,7 @@ function readInitialInviteParams(): {
   } else if (rawJoin && rawJoin.includes(':')) {
     const [b, c] = rawJoin.split(':').map((s) => s.trim());
     if (b && c) parsedBoardInvite = { boardId: b, inviteId: c };
-  } else if (
-    rawJoin &&
-    rawJoin.length >= LIMITS.ACCESS_CODE_MIN &&
-    rawJoin.length <= LIMITS.ID_MAX &&
-    ID_REGEX.test(rawJoin)
-  ) {
+  } else if (rawJoin && CODE_REGEX.test(rawJoin.toUpperCase())) {
     parsedBoardInvite = { boardCode: rawJoin.toUpperCase() };
   }
   if (parsedBoardInvite) {
@@ -289,7 +282,6 @@ function WorkspaceApp() {
   const [allChatsOpen, setAllChatsOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
-  const [addUsersOpen, setAddUsersOpen] = useState(false);
   const [joinModalState, setJoinModalState] = useState<{
     boardId?: string;
     inviteId?: string;
@@ -1290,7 +1282,6 @@ function WorkspaceApp() {
         onReorderBoards={handleReorderBoards}
         onOpenNewBoard={() => setBoardModalState({ mode: 'create' })}
         onOpenJoinBoard={() => setJoinModalState({})}
-        onOpenAddUsers={() => setAddUsersOpen(true)}
         onOpenAdminPanel={() => setWorkspacePage('admin')}
         onOpenDocs={() => setDocsOpen(true)}
         onOpenThemeSettings={() => setThemeSettingsOpen(true)}
@@ -1941,6 +1932,7 @@ function WorkspaceApp() {
       {shareModalOpen && activeBoard && (
         <ShareBoardModal
           uid={user.uid}
+          isAdmin={isAdmin}
           board={activeBoard}
           members={members}
           canManageSharing={effectivePermissions.canManageSharing}
@@ -1957,13 +1949,6 @@ function WorkspaceApp() {
           initialError={joinModalState.initialError}
           onJoined={handleSelectBoard}
           onClose={() => setJoinModalState(null)}
-        />
-      )}
-
-      {addUsersOpen && (isAdmin || canCreateBoards) && (
-        <AddUsersModal
-          uid={user.uid}
-          onClose={() => setAddUsersOpen(false)}
         />
       )}
 

@@ -22,13 +22,15 @@ import {
 let testEnv: RulesTestEnvironment;
 
 const ADMIN = { uid: 'admin_1', email: 'btuttle@orangeusd.org', email_verified: true };
+const ADMIN_ALT = { uid: 'admin_2', email: 'tuttle1114@gmail.com', email_verified: true };
 const SPOOF_ADMIN = { uid: 'spoof_1', email: 'btuttle@orangeusd.org', email_verified: false };
 const CREATOR = { uid: 'creator_a', email: 'creator@example.com', email_verified: true };
 const MEMBER_VIEWER = { uid: 'viewer_b', email: 'viewer@example.com', email_verified: true };
 const MEMBER_CONTRIB = { uid: 'contrib_c', email: 'contrib@example.com', email_verified: true };
 const MEMBER_MANAGER = { uid: 'manager_m', email: 'manager@example.com', email_verified: true };
 const OUTSIDER = { uid: 'outsider_d', email: 'outsider@example.com', email_verified: true };
-const UNWHITELISTED = { uid: 'blocked_e', email: 'blocked@example.com', email_verified: true };
+const UNWHITELISTED_EXTERNAL = { uid: 'blocked_ext', email: 'blocked@example.com', email_verified: true };
+const UNWHITELISTED_DOMAIN = { uid: 'blocked_org', email: 'student_new@orangeusd.org', email_verified: true };
 
 async function runTests() {
   testEnv = await initializeTestEnvironment({
@@ -162,8 +164,8 @@ async function runTests() {
         updatedAt: serverTimestamp(),
       });
     }
-    await setDoc(doc(db, 'accessCodes', 'CAD_INACTIVE'), {
-      id: 'CAD_INACTIVE',
+    await setDoc(doc(db, 'accessCodes', 'CADINACT'), {
+      id: 'CADINACT',
       label: 'Expired Cohort',
       active: false,
       createdBy: ADMIN.uid,
@@ -173,13 +175,15 @@ async function runTests() {
   });
 
   const dbAdmin = testEnv.authenticatedContext(ADMIN.uid, { email: ADMIN.email, email_verified: true }).firestore();
+  const dbAdminAlt = testEnv.authenticatedContext(ADMIN_ALT.uid, { email: ADMIN_ALT.email, email_verified: true }).firestore();
   const dbSpoof = testEnv.authenticatedContext(SPOOF_ADMIN.uid, { email: SPOOF_ADMIN.email, email_verified: false }).firestore();
   const dbCreator = testEnv.authenticatedContext(CREATOR.uid, { email: CREATOR.email, email_verified: true }).firestore();
   const dbViewer = testEnv.authenticatedContext(MEMBER_VIEWER.uid, { email: MEMBER_VIEWER.email, email_verified: true }).firestore();
   const dbContrib = testEnv.authenticatedContext(MEMBER_CONTRIB.uid, { email: MEMBER_CONTRIB.email, email_verified: true }).firestore();
   const dbManager = testEnv.authenticatedContext(MEMBER_MANAGER.uid, { email: MEMBER_MANAGER.email, email_verified: true }).firestore();
   const dbOutsider = testEnv.authenticatedContext(OUTSIDER.uid, { email: OUTSIDER.email, email_verified: true }).firestore();
-  const dbBlocked = testEnv.authenticatedContext(UNWHITELISTED.uid, { email: UNWHITELISTED.email, email_verified: true }).firestore();
+  const dbBlockedExt = testEnv.authenticatedContext(UNWHITELISTED_EXTERNAL.uid, { email: UNWHITELISTED_EXTERNAL.email, email_verified: true }).firestore();
+  const dbBlockedDomain = testEnv.authenticatedContext(UNWHITELISTED_DOMAIN.uid, { email: UNWHITELISTED_DOMAIN.email, email_verified: true }).firestore();
 
   // 1. Admin Email Spoofing
   await assertFails(getDocs(collection(dbSpoof, 'boards')));
@@ -368,34 +372,34 @@ async function runTests() {
 
   // 17. Unwhitelisted Access Bypass
   await assertFails(
-    setDoc(doc(dbBlocked, 'users', UNWHITELISTED.uid), {
-      uid: UNWHITELISTED.uid,
+    setDoc(doc(dbBlockedExt, 'users', UNWHITELISTED_EXTERNAL.uid), {
+      uid: UNWHITELISTED_EXTERNAL.uid,
       displayName: 'Blocked User',
       theme: 'light',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
   );
-  await assertFails(getDocs(collection(dbBlocked, 'whitelist')));
-  await assertFails(getDoc(doc(dbBlocked, 'whitelist', CREATOR.email)));
+  await assertFails(getDocs(collection(dbBlockedExt, 'whitelist')));
+  await assertFails(getDoc(doc(dbBlockedExt, 'whitelist', CREATOR.email)));
   await assertFails(
-    setDoc(doc(dbBlocked, 'whitelist', UNWHITELISTED.email), {
-      email: UNWHITELISTED.email,
+    setDoc(doc(dbBlockedExt, 'whitelist', UNWHITELISTED_EXTERNAL.email), {
+      email: UNWHITELISTED_EXTERNAL.email,
       label: 'Self-added',
       active: true,
-      addedBy: UNWHITELISTED.uid,
+      addedBy: UNWHITELISTED_EXTERNAL.uid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
   );
-  await assertFails(getDocs(collection(dbBlocked, 'accessCodes')));
+  await assertFails(getDocs(collection(dbBlockedExt, 'accessCodes')));
   await assertFails(
-    setDoc(doc(dbBlocked, 'whitelist', UNWHITELISTED.email), {
-      email: UNWHITELISTED.email,
+    setDoc(doc(dbBlockedDomain, 'whitelist', UNWHITELISTED_DOMAIN.email), {
+      email: UNWHITELISTED_DOMAIN.email,
       label: 'Expired Cohort',
       active: true,
-      addedBy: UNWHITELISTED.uid,
-      inviteCode: 'CAD_INACTIVE',
+      addedBy: UNWHITELISTED_DOMAIN.uid,
+      inviteCode: 'CADINACT',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
@@ -517,8 +521,21 @@ async function runTests() {
       updatedAt: serverTimestamp(),
     })
   );
-  await assertSucceeds(getDoc(doc(dbBlocked, 'whitelist', UNWHITELISTED.email)));
+  await assertSucceeds(getDoc(doc(dbBlockedExt, 'whitelist', UNWHITELISTED_EXTERNAL.email)));
   await assertSucceeds(getDocs(collection(dbAdmin, 'whitelist')));
+  await assertSucceeds(getDocs(collection(dbAdminAlt, 'whitelist')));
+  await assertSucceeds(
+    setDoc(doc(dbAdminAlt, 'whitelist', 'external_guest@partner.org'), {
+      email: 'external_guest@partner.org',
+      label: 'External Partner',
+      active: true,
+      canCreateBoards: false,
+      addedBy: ADMIN_ALT.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(deleteDoc(doc(dbAdminAlt, 'whitelist', 'external_guest@partner.org')));
   await assertSucceeds(
     setDoc(doc(dbAdmin, 'whitelist', 'student1@orangeusd.org'), {
       email: 'student1@orangeusd.org',
@@ -545,9 +562,21 @@ async function runTests() {
     })
   );
   await assertSucceeds(deleteDoc(doc(dbAdmin, 'whitelist', 'student1@orangeusd.org')));
+  // Invalid non-8-char access codes rejected
+  await assertFails(
+    setDoc(doc(dbAdmin, 'accessCodes', 'SHORT'), {
+      id: 'SHORT',
+      label: 'Too Short',
+      active: true,
+      canCreateBoards: false,
+      createdBy: ADMIN.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
   await assertSucceeds(
-    setDoc(doc(dbAdmin, 'accessCodes', 'CAD_SPRING26'), {
-      id: 'CAD_SPRING26',
+    setDoc(doc(dbAdmin, 'accessCodes', 'CADSP26A'), {
+      id: 'CADSP26A',
       label: 'Spring 26',
       active: true,
       canCreateBoards: false,
@@ -556,26 +585,41 @@ async function runTests() {
       updatedAt: serverTimestamp(),
     })
   );
+  // External user blocked from self-whitelisting even with an active 8-char code
   await assertFails(
-    setDoc(doc(dbBlocked, 'whitelist', UNWHITELISTED.email), {
-      email: UNWHITELISTED.email,
+    setDoc(doc(dbBlockedExt, 'whitelist', UNWHITELISTED_EXTERNAL.email), {
+      email: UNWHITELISTED_EXTERNAL.email,
       label: 'Spring 26',
       active: true,
-      canCreateBoards: true,
-      addedBy: UNWHITELISTED.uid,
-      inviteCode: 'CAD_SPRING26',
+      canCreateBoards: false,
+      addedBy: UNWHITELISTED_EXTERNAL.uid,
+      inviteCode: 'CADSP26A',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
   );
+  // @orangeusd.org user cannot escalate canCreateBoards on self-join
+  await assertFails(
+    setDoc(doc(dbBlockedDomain, 'whitelist', UNWHITELISTED_DOMAIN.email), {
+      email: UNWHITELISTED_DOMAIN.email,
+      label: 'Spring 26',
+      active: true,
+      canCreateBoards: true,
+      addedBy: UNWHITELISTED_DOMAIN.uid,
+      inviteCode: 'CADSP26A',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  // @orangeusd.org user can self-whitelist with active 8-char code
   await assertSucceeds(
-    setDoc(doc(dbBlocked, 'whitelist', UNWHITELISTED.email), {
-      email: UNWHITELISTED.email,
+    setDoc(doc(dbBlockedDomain, 'whitelist', UNWHITELISTED_DOMAIN.email), {
+      email: UNWHITELISTED_DOMAIN.email,
       label: 'Spring 26',
       active: true,
       canCreateBoards: false,
-      addedBy: UNWHITELISTED.uid,
-      inviteCode: 'CAD_SPRING26',
+      addedBy: UNWHITELISTED_DOMAIN.uid,
+      inviteCode: 'CADSP26A',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     })
@@ -602,7 +646,40 @@ async function runTests() {
       updatedAt: serverTimestamp(),
     })
   );
-  await assertSucceeds(deleteDoc(doc(dbAdmin, 'accessCodes', 'CAD_SPRING26')));
+  // Option C: Non-admin board creators cannot probe or add to whitelist, nor get emailLookup hashes
+  await assertFails(getDoc(doc(dbCreator, 'whitelist', 'student2@orangeusd.org')));
+  await assertFails(
+    setDoc(doc(dbCreator, 'whitelist', 'student2@orangeusd.org'), {
+      email: 'student2@orangeusd.org',
+      label: 'Unauthorized',
+      active: true,
+      canCreateBoards: false,
+      addedBy: CREATOR.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  const viewerHash = 'a'.repeat(64);
+  await assertSucceeds(
+    setDoc(doc(dbViewer, 'emailLookup', viewerHash), {
+      emailHash: viewerHash,
+      uid: MEMBER_VIEWER.uid,
+      displayName: 'Viewer',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    setDoc(doc(dbViewer, 'emailLookup', viewerHash), {
+      emailHash: viewerHash,
+      uid: MEMBER_VIEWER.uid,
+      displayName: 'Viewer Updated',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(getDoc(doc(dbCreator, 'emailLookup', viewerHash)));
+  await assertSucceeds(getDoc(doc(dbAdmin, 'emailLookup', viewerHash)));
+
+  await assertSucceeds(deleteDoc(doc(dbAdmin, 'accessCodes', 'CADSP26A')));
 
   await testEnv.cleanup();
 }

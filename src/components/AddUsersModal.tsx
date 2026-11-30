@@ -5,10 +5,11 @@ import { LIMITS } from '../types/kanban';
 
 interface AddUsersModalProps {
   uid: string;
+  isAdmin?: boolean;
   onClose: () => void;
 }
 
-export function AddUsersModal({ uid, onClose }: AddUsersModalProps) {
+export function AddUsersModal({ uid, isAdmin = false, onClose }: AddUsersModalProps) {
   const [entryMode, setEntryMode] = useState<'single' | 'bulk'>('bulk');
   const [singleEmail, setSingleEmail] = useState('');
   const [bulkEmails, setBulkEmails] = useState('');
@@ -36,7 +37,7 @@ export function AddUsersModal({ uid, onClose }: AddUsersModalProps) {
     setSubmitting(true);
     setFeedback(null);
     try {
-      const res = await bulkAddWhitelistByCreator(uid, rawText, label);
+      const res = await bulkAddWhitelistByCreator(uid, rawText, label, isAdmin);
       const parts: string[] = [];
       if (res.added > 0) {
         parts.push(`${res.added} ${res.added === 1 ? 'user added' : 'users added'}`);
@@ -47,13 +48,21 @@ export function AddUsersModal({ uid, onClose }: AddUsersModalProps) {
       if (res.paused > 0) {
         parts.push(`${res.paused} paused by admin (unchanged)`);
       }
+      if (res.externalBlocked.length > 0) {
+        parts.push(
+          `${res.externalBlocked.length} outside @orangeusd.org — ask an Admin to whitelist (${res.externalBlocked.slice(0, 3).join(', ')})`
+        );
+      }
       if (res.invalid.length > 0) {
         parts.push(
           `${res.invalid.length} invalid (${res.invalid.slice(0, 3).join(', ')})`
         );
       }
 
-      const isPureFailure = res.added === 0 && res.alreadyActive === 0 && (res.invalid.length > 0 || res.paused > 0);
+      const isPureFailure =
+        res.added === 0 &&
+        res.alreadyActive === 0 &&
+        (res.invalid.length > 0 || res.paused > 0 || res.externalBlocked.length > 0);
       setFeedback({
         kind: isPureFailure ? 'error' : 'success',
         text:

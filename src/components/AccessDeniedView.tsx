@@ -12,7 +12,13 @@ import {
   Sun,
 } from 'lucide-react';
 import { redeemAccessCode } from '../lib/kanbanService';
-import type { PendingBoardJoinTarget, ThemeMode } from '../types/kanban';
+import {
+  ALLOWED_SELF_JOIN_DOMAIN,
+  isAllowedDomainEmail,
+  LIMITS,
+  type PendingBoardJoinTarget,
+  type ThemeMode,
+} from '../types/kanban';
 import { DocsModal } from './DocsModal';
 
 interface AccessDeniedViewProps {
@@ -47,6 +53,7 @@ export function AccessDeniedView({
   const [rechecking, setRechecking] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(initialError);
   const [docsOpen, setDocsOpen] = useState(false);
+  const canSelfEnrollWithCode = isAllowedDomainEmail(user.email);
 
   useEffect(() => {
     if (initialAccessCode) {
@@ -156,7 +163,9 @@ export function AccessDeniedView({
               .{' '}
               {suspended
                 ? 'An administrator has paused access for your email address. Reach out to your instructor or workspace admin to re-activate your account.'
-                : 'Your email is not on the workspace whitelist yet. Enter an admin-issued access code below to join automatically, or ask an administrator to whitelist your address.'}
+                : canSelfEnrollWithCode
+                  ? 'Your email is not on the workspace whitelist yet. Enter an 8-character admin-issued access code below to join automatically, or ask an administrator to whitelist your address.'
+                  : `Workspace self-enrollment is restricted to @${ALLOWED_SELF_JOIN_DOMAIN} accounts. Ask an administrator to add your external email address to the whitelist directly.`}
             </p>
           </div>
 
@@ -175,13 +184,13 @@ export function AccessDeniedView({
             </div>
           )}
 
-          {!suspended && (
+          {!suspended && canSelfEnrollWithCode && (
             <form onSubmit={handleRedeemCode} className="space-y-3 pt-1">
               <label
                 htmlFor="workspace-access-code"
                 className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
-                Join with Access Code
+                Join with 8-Character Access Code
               </label>
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                 <div className="relative flex-1">
@@ -189,16 +198,17 @@ export function AccessDeniedView({
                   <input
                     id="workspace-access-code"
                     type="text"
+                    maxLength={LIMITS.CODE_LENGTH}
                     value={codeInput}
                     onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-                    placeholder="e.g. CAD-8K2M9P"
+                    placeholder="e.g. 8K2M9P4Q"
                     autoComplete="off"
                     className="w-full pl-9 pr-3 py-2.5 text-sm font-mono uppercase bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 placeholder:normal-case focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <button
                   type="submit"
-                  disabled={submitting || !codeInput.trim()}
+                  disabled={submitting || codeInput.trim().length !== LIMITS.CODE_LENGTH}
                   className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   <span>{submitting ? 'Joining...' : 'Join Workspace'}</span>
@@ -206,7 +216,7 @@ export function AccessDeniedView({
                 </button>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Redeeming a valid code adds your verified Google email to the whitelist immediately.
+                Redeeming a valid 8-character code adds your verified @{ALLOWED_SELF_JOIN_DOMAIN} email to the whitelist immediately.
               </p>
             </form>
           )}
