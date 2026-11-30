@@ -1932,6 +1932,7 @@ function WorkspaceApp() {
       {shareModalOpen && activeBoard && (
         <ShareBoardModal
           uid={user.uid}
+          currentUserDisplayName={profile?.displayName}
           isAdmin={isAdmin}
           board={activeBoard}
           members={members}

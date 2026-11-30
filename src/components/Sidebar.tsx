@@ -4,9 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   BookOpen,
-  Check,
   Cog,
-  Copy,
   FolderKanban,
   GripVertical,
   Link2,
@@ -89,7 +87,6 @@ export function Sidebar({
   onSignOut,
 }: SidebarProps) {
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const [copiedUid, setCopiedUid] = useState(false);
   const [dragState, setDragState] = useState<{
     boardId: string;
     section: BoardSectionKey;
@@ -110,12 +107,6 @@ export function Sidebar({
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() || '')
     .join('');
-
-  const handleCopyUid = async () => {
-    await navigator.clipboard.writeText(uid);
-    setCopiedUid(true);
-    setTimeout(() => setCopiedUid(false), 1800);
-  };
 
   const handleMoveByStep = (
     sectionBoards: Board[],
@@ -558,15 +549,6 @@ export function Sidebar({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopyUid}
-              title="Copy your User ID for sharing"
-              aria-label="Copy your User ID"
-              className="p-1.5 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
-            >
-              {copiedUid ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-            </button>
             <button
               type="button"
               onClick={onSignOut}

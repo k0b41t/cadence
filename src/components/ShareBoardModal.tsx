@@ -32,6 +32,7 @@ import {
 
 interface ShareBoardModalProps {
   uid: string;
+  currentUserDisplayName?: string;
   isAdmin?: boolean;
   board: Board;
   members: BoardMember[];
@@ -71,6 +72,7 @@ const RESERVED_ROLE_NAMES = new Set([
 
 export function ShareBoardModal({
   uid,
+  currentUserDisplayName,
   isAdmin = false,
   board,
   members,
@@ -614,14 +616,17 @@ export function ShareBoardModal({
               <div className="px-4 py-3 flex items-center justify-between gap-4">
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                    {board.ownerId === uid ? 'You (Board Creator)' : 'Board Creator'}
+                    {board.ownerDisplayName ||
+                      (board.ownerId === uid ? currentUserDisplayName : undefined) ||
+                      'Board Creator'}{' '}
+                    {board.ownerId === uid ? '(You)' : ''}
                   </div>
-                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400 truncate">
-                    {board.ownerId}
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Board Creator
                   </div>
                 </div>
                 <span className="text-xs font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap shrink-0">
-                  Creator · All utilities
+                  Creator · All permissions
                 </span>
               </div>
 
@@ -635,8 +640,7 @@ export function ShareBoardModal({
                           {member.displayName} {member.uid === uid ? '(You)' : ''}
                         </div>
                         <div className="text-xs text-slate-500 dark:text-slate-400">
-                          {resolvedMemberRole.label} ·{' '}
-                          <span className="font-mono">{member.uid.slice(0, 12)}</span>
+                          {resolvedMemberRole.label}
                         </div>
                       </div>
 
