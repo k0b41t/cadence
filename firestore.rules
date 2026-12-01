@@ -144,8 +144,8 @@ service cloud.firestore {
     }
 
     function memberCanAssign(memberData) {
-      return (('canAssignTasks' in memberData) && memberData.canAssignTasks == true)
-        || (!('canAssignTasks' in memberData) && memberData.role == 'manager');
+      return memberData.role == 'manager'
+        || (('canAssignTasks' in memberData) && memberData.canAssignTasks == true);
     }
 
     function isValidTaskPerson(boardId, boardOwnerId, personId) {
@@ -182,13 +182,6 @@ service cloud.firestore {
       return isAdmin()
         || isBoardOwner(boardId)
         || (m != null && m.data.canManageColumns == true);
-    }
-
-    function canAssignTasksOnBoard(boardId) {
-      let m = getMember(boardId, request.auth.uid);
-      return isAdmin()
-        || isBoardOwner(boardId)
-        || (m != null && memberCanAssign(m.data));
     }
 
     function assigneeUnchanged() {

@@ -189,8 +189,8 @@ export function hasAssignPermission(
   item: { canAssignTasks?: boolean; role?: BoardRole } | null | undefined
 ): boolean {
   if (!item) return false;
-  if (typeof item.canAssignTasks === 'boolean') return item.canAssignTasks;
-  return item.role === 'manager';
+  if (item.role === 'manager') return true;
+  return Boolean(item.canAssignTasks);
 }
 
 export function permissionsMatch(a: PermissionShape, b: PermissionShape): boolean {
