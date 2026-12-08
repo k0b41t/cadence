@@ -1303,15 +1303,29 @@ function WorkspaceApp() {
             </button>
 
             {sidebarCollapsed && (
-              <button
-                type="button"
-                onClick={() => setSidebarCollapsed(false)}
-                aria-label="Expand left panel"
-                title="Show left panel"
-                className="hidden lg:inline-flex items-center justify-center p-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 shrink-0"
-              >
-                <PanelLeftOpen className="w-4 h-4" />
-              </button>
+              <div className="hidden lg:flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSidebarCollapsed(false)}
+                  aria-label="Expand left panel"
+                  title="Show left panel"
+                  className="inline-flex items-center justify-center p-1.5 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 shrink-0"
+                >
+                  <PanelLeftOpen className="w-4 h-4" />
+                </button>
+                <div className="flex items-center gap-2 pr-0.5">
+                  <img
+                    src="/favicon.svg"
+                    alt=""
+                    aria-hidden="true"
+                    className="w-5 h-5 rounded shrink-0"
+                  />
+                  <span className="font-display text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                    Cadence
+                  </span>
+                </div>
+                <span aria-hidden="true" className="h-4 w-px bg-slate-200 dark:bg-slate-800" />
+              </div>
             )}
 
             <div className="flex items-center gap-2 text-[13px] min-w-0">
