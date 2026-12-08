@@ -3,9 +3,11 @@ import { Check, Clock, Copy, Link2, Plus, Shield, Trash2, UserPlus, Users, X } f
 import {
   createBoardInvite,
   deleteBoardInvite,
+  deleteBoardInvitesBatch,
   grantBoardAccessByEmail,
   grantBoardAccessByUid,
   revokeBoardAccess,
+  revokeBoardAccessBatch,
   revokePendingBoardInvite,
   setBoardInviteActive,
   subscribeBoardInvites,
@@ -113,6 +115,14 @@ export function ShareBoardModal({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const [selectedMemberUids, setSelectedMemberUids] = useState<Set<string>>(new Set());
+  const [confirmBulkRevokeMembers, setConfirmBulkRevokeMembers] = useState(false);
+  const [bulkRevokingMembers, setBulkRevokingMembers] = useState(false);
+
+  const [selectedInviteIds, setSelectedInviteIds] = useState<Set<string>>(new Set());
+  const [confirmBulkDeleteInvites, setConfirmBulkDeleteInvites] = useState(false);
+  const [bulkDeletingInvites, setBulkDeletingInvites] = useState(false);
 
   useEffect(() => {
     if (!canManageSharing) return;
@@ -385,6 +395,114 @@ export function ShareBoardModal({
     [invites]
   );
 
+  useEffect(() => {
+    const validUids = new Set(members.map((m) => m.uid));
+    setSelectedMemberUids((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (validUids.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [members]);
+
+  useEffect(() => {
+    const validInvIds = new Set(invites.map((i) => i.id));
+    setSelectedInviteIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (validInvIds.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [invites]);
+
+  const allMembersSelected = members.length > 0 && selectedMemberUids.size === members.length;
+  const someMembersSelected = selectedMemberUids.size > 0 && !allMembersSelected;
+
+  const allInvitesSelected =
+    sortedInvites.length > 0 && selectedInviteIds.size === sortedInvites.length;
+  const someInvitesSelected = selectedInviteIds.size > 0 && !allInvitesSelected;
+
+  const handleToggleSelectMember = (memberUid: string) => {
+    setConfirmBulkRevokeMembers(false);
+    setSelectedMemberUids((prev) => {
+      const next = new Set(prev);
+      if (next.has(memberUid)) next.delete(memberUid);
+      else next.add(memberUid);
+      return next;
+    });
+  };
+
+  const handleToggleSelectAllMembers = () => {
+    setConfirmBulkRevokeMembers(false);
+    if (allMembersSelected) {
+      setSelectedMemberUids(new Set());
+    } else {
+      setSelectedMemberUids(new Set(members.map((m) => m.uid)));
+    }
+  };
+
+  const handleBulkRevokeMembers = async () => {
+    if (!canManageSharing || selectedMemberUids.size === 0 || bulkRevokingMembers) return;
+    setBulkRevokingMembers(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const removed = await revokeBoardAccessBatch(board.id, Array.from(selectedMemberUids));
+      setSelectedMemberUids(new Set());
+      setConfirmBulkRevokeMembers(false);
+      setSuccessMsg(`Revoked board access for ${removed} ${removed === 1 ? 'collaborator' : 'collaborators'}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to revoke selected collaborators.');
+    } finally {
+      setBulkRevokingMembers(false);
+    }
+  };
+
+  const handleToggleSelectInvite = (inviteId: string) => {
+    setConfirmBulkDeleteInvites(false);
+    setSelectedInviteIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(inviteId)) next.delete(inviteId);
+      else next.add(inviteId);
+      return next;
+    });
+  };
+
+  const handleToggleSelectAllInvites = () => {
+    setConfirmBulkDeleteInvites(false);
+    if (allInvitesSelected) {
+      setSelectedInviteIds(new Set());
+    } else {
+      setSelectedInviteIds(new Set(sortedInvites.map((inv) => inv.id)));
+    }
+  };
+
+  const handleBulkDeleteInvites = async () => {
+    if (!canManageSharing || selectedInviteIds.size === 0 || bulkDeletingInvites) return;
+    setBulkDeletingInvites(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const targets = sortedInvites
+        .filter((inv) => selectedInviteIds.has(inv.id))
+        .map((inv) => ({ id: inv.id, joinCode: inv.joinCode }));
+      const deleted = await deleteBoardInvitesBatch(board.id, targets);
+      setSelectedInviteIds(new Set());
+      setConfirmBulkDeleteInvites(false);
+      setSuccessMsg(`Deleted ${deleted} board ${deleted === 1 ? 'invite' : 'invites'}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to delete selected invites.');
+    } finally {
+      setBulkDeletingInvites(false);
+    }
+  };
+
   const renderRoleOptions = (currentSelectValue: string) => (
     <>
       <optgroup label="Built-in Roles">
@@ -611,6 +729,81 @@ export function ShareBoardModal({
               </span>
             </div>
 
+            {canManageSharing && members.length > 0 && (
+              <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={allMembersSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = someMembersSelected;
+                      }}
+                      onChange={handleToggleSelectAllMembers}
+                      disabled={bulkRevokingMembers}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+                    />
+                    <span className="font-medium">
+                      {selectedMemberUids.size > 0
+                        ? `${selectedMemberUids.size} selected`
+                        : `Select all collaborators (${members.length})`}
+                    </span>
+                  </label>
+                  {selectedMemberUids.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedMemberUids(new Set());
+                        setConfirmBulkRevokeMembers(false);
+                      }}
+                      disabled={bulkRevokingMembers}
+                      className="text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                {selectedMemberUids.size > 0 && (
+                  <div className="flex items-center gap-2">
+                    {confirmBulkRevokeMembers ? (
+                      <>
+                        <span className="text-[11px] text-red-700 dark:text-red-300 font-medium">
+                          Revoke {selectedMemberUids.size} selected?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleBulkRevokeMembers}
+                          disabled={bulkRevokingMembers}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-md whitespace-nowrap"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>{bulkRevokingMembers ? 'Revoking...' : 'Confirm Revoke'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmBulkRevokeMembers(false)}
+                          disabled={bulkRevokingMembers}
+                          className="px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmBulkRevokeMembers(true)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/60 rounded-md transition-colors whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Revoke Selected ({selectedMemberUids.size})</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-200 dark:divide-slate-800">
               {/* Creator Row */}
               <div className="px-4 py-3 flex items-center justify-between gap-4">
@@ -632,15 +825,33 @@ export function ShareBoardModal({
 
               {members.map((member) => {
                 const resolvedMemberRole = resolveRoleFromPermissions(member, customRoles);
+                const isMemberSelected = selectedMemberUids.has(member.uid);
                 return (
-                  <div key={member.uid} className="px-4 py-3 space-y-2.5">
+                  <div
+                    key={member.uid}
+                    className={`px-4 py-3 space-y-2.5 transition-colors ${
+                      isMemberSelected ? 'bg-blue-50/60 dark:bg-blue-950/20' : ''
+                    }`}
+                  >
                     <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                          {member.displayName} {member.uid === uid ? '(You)' : ''}
-                        </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400">
-                          {resolvedMemberRole.label}
+                      <div className="min-w-0 flex items-start gap-2.5">
+                        {canManageSharing && (
+                          <input
+                            type="checkbox"
+                            checked={isMemberSelected}
+                            disabled={bulkRevokingMembers}
+                            onChange={() => handleToggleSelectMember(member.uid)}
+                            aria-label={`Select ${member.displayName}`}
+                            className="mt-1 rounded border-slate-300 text-blue-600 focus:ring-blue-600 shrink-0 cursor-pointer"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                            {member.displayName} {member.uid === uid ? '(You)' : ''}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400">
+                            {resolvedMemberRole.label}
+                          </div>
                         </div>
                       </div>
 
@@ -928,39 +1139,127 @@ export function ShareBoardModal({
               )}
 
               {sortedInvites.length > 0 && (
-                <ul className="space-y-2">
-                  {sortedInvites.map((inv) => {
-                    const resolvedInvRole = resolveRoleFromPermissions(inv, customRoles);
-                    const invRoleLabel =
-                      resolvedInvRole.selectValue === 'custom' && inv.customRoleName
-                        ? inv.customRoleName
-                        : resolvedInvRole.label;
-                    const joinUrl = getInviteJoinUrl(inv);
-                    const copiedCode = copiedId === `code:${inv.id}`;
-                    const copiedLink = copiedId === `link:${inv.id}`;
+                <>
+                  <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={allInvitesSelected}
+                          ref={(el) => {
+                            if (el) el.indeterminate = someInvitesSelected;
+                          }}
+                          onChange={handleToggleSelectAllInvites}
+                          disabled={bulkDeletingInvites}
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+                        />
+                        <span className="font-medium">
+                          {selectedInviteIds.size > 0
+                            ? `${selectedInviteIds.size} selected`
+                            : `Select all invites (${sortedInvites.length})`}
+                        </span>
+                      </label>
+                      {selectedInviteIds.size > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedInviteIds(new Set());
+                            setConfirmBulkDeleteInvites(false);
+                          }}
+                          disabled={bulkDeletingInvites}
+                          className="text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
 
-                    return (
-                      <li
-                        key={inv.id}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-3.5 py-2.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          {inv.joinCode && (
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono text-sm font-bold tracking-wide text-slate-900 dark:text-slate-100">
-                                {inv.joinCode}
-                              </span>
-                              <span
-                                className={`text-[11px] font-medium ${
-                                  inv.active
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-amber-600 dark:text-amber-400'
-                                }`}
-                              >
-                                {inv.active ? 'Active' : 'Paused'}
-                              </span>
-                            </div>
-                          )}
+                    {selectedInviteIds.size > 0 && (
+                      <div className="flex items-center gap-2">
+                        {confirmBulkDeleteInvites ? (
+                          <>
+                            <span className="text-[11px] text-red-700 dark:text-red-300 font-medium">
+                              Delete {selectedInviteIds.size} invites?
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleBulkDeleteInvites}
+                              disabled={bulkDeletingInvites}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-md whitespace-nowrap"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>{bulkDeletingInvites ? 'Deleting...' : 'Confirm Delete'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmBulkDeleteInvites(false)}
+                              disabled={bulkDeletingInvites}
+                              className="px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmBulkDeleteInvites(true)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/60 rounded-md transition-colors whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete Selected ({selectedInviteIds.size})</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <ul className="space-y-2">
+                    {sortedInvites.map((inv) => {
+                      const resolvedInvRole = resolveRoleFromPermissions(inv, customRoles);
+                      const invRoleLabel =
+                        resolvedInvRole.selectValue === 'custom' && inv.customRoleName
+                          ? inv.customRoleName
+                          : resolvedInvRole.label;
+                      const joinUrl = getInviteJoinUrl(inv);
+                      const copiedCode = copiedId === `code:${inv.id}`;
+                      const copiedLink = copiedId === `link:${inv.id}`;
+                      const isInvSelected = selectedInviteIds.has(inv.id);
+
+                      return (
+                        <li
+                          key={inv.id}
+                          className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 rounded-lg transition-colors ${
+                            isInvSelected
+                              ? 'bg-blue-50/60 dark:bg-blue-950/20'
+                              : 'bg-white dark:bg-slate-950'
+                          }`}
+                        >
+                          <div className="min-w-0 flex items-start gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={isInvSelected}
+                              disabled={bulkDeletingInvites}
+                              onChange={() => handleToggleSelectInvite(inv.id)}
+                              aria-label={`Select invite ${inv.label || inv.joinCode || inv.id}`}
+                              className="mt-1 rounded border-slate-300 text-blue-600 focus:ring-blue-600 shrink-0 cursor-pointer"
+                            />
+                            <div className="min-w-0 space-y-0.5">
+                              {inv.joinCode && (
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono text-sm font-bold tracking-wide text-slate-900 dark:text-slate-100">
+                                    {inv.joinCode}
+                                  </span>
+                                  <span
+                                    className={`text-[11px] font-medium ${
+                                      inv.active
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : 'text-amber-600 dark:text-amber-400'
+                                    }`}
+                                  >
+                                    {inv.active ? 'Active' : 'Paused'}
+                                  </span>
+                                </div>
+                              )}
                           <div className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
                             {inv.label || invRoleLabel} ·{' '}
                             <span className="text-slate-500 dark:text-slate-400">
@@ -970,7 +1269,8 @@ export function ShareBoardModal({
                           <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                             {summarizePermissions(inv)}
                           </div>
-                        </div>
+                            </div>
+                          </div>
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
                           {inv.active && inv.joinCode && (
                             <button
@@ -1027,10 +1327,11 @@ export function ShareBoardModal({
                             Delete
                           </button>
                         </div>
-                      </li>
-                    );
-                  })}
-                </ul>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
               )}
             </div>
           )}

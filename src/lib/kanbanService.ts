@@ -2690,6 +2690,33 @@ export async function revokeBoardAccess(boardId: string, memberUid: string): Pro
   }
 }
 
+export async function revokeBoardAccessBatch(
+  boardId: string,
+  memberUids: string[]
+): Promise<number> {
+  assertValidId(boardId, 'boardId');
+  const uniqueUids = Array.from(new Set(memberUids.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueUids.length === 0) return 0;
+
+  uniqueUids.forEach((memberUid) => assertValidId(memberUid, 'memberUid'));
+
+  for (let i = 0; i < uniqueUids.length; i += 200) {
+    const chunk = uniqueUids.slice(i, i + 200);
+    const batch = writeBatch(db);
+    for (const memberUid of chunk) {
+      batch.delete(doc(db, 'boards', boardId, 'members', memberUid));
+      batch.delete(doc(db, 'users', memberUid, 'boardRefs', boardId));
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `boards/${boardId}/members`);
+    }
+  }
+
+  return uniqueUids.length;
+}
+
 export async function createBoardInvite(
   actorUid: string,
   board: Board,
@@ -2831,6 +2858,46 @@ export async function deleteBoardInvite(
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+export async function deleteBoardInvitesBatch(
+  boardId: string,
+  invites: Array<{ id: string; joinCode?: string }>
+): Promise<number> {
+  assertValidId(boardId, 'boardId');
+  const seen = new Set<string>();
+  const uniqueInvites: Array<{ id: string; joinCode?: string }> = [];
+  for (const inv of invites) {
+    const cleanId = inv.id.trim();
+    if (!cleanId || seen.has(cleanId)) continue;
+    assertValidId(cleanId, 'inviteId');
+    seen.add(cleanId);
+    uniqueInvites.push({ id: cleanId, joinCode: inv.joinCode?.trim() });
+  }
+  if (uniqueInvites.length === 0) return 0;
+
+  const codeDeletes = uniqueInvites
+    .map((inv) => inv.joinCode)
+    .filter((code): code is string => Boolean(code && ID_REGEX.test(code)))
+    .map((code) => deleteDoc(doc(db, 'boardCodes', code)).catch(() => {}));
+  if (codeDeletes.length > 0) {
+    await Promise.all(codeDeletes);
+  }
+
+  for (let i = 0; i < uniqueInvites.length; i += 400) {
+    const chunk = uniqueInvites.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const inv of chunk) {
+      batch.delete(doc(db, 'boards', boardId, 'invites', inv.id));
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `boards/${boardId}/invites`);
+    }
+  }
+
+  return uniqueInvites.length;
 }
 
 export async function resolveBoardCode(
@@ -3607,6 +3674,28 @@ export async function removeWhitelistEntry(rawEmail: string): Promise<void> {
   }
 }
 
+export async function removeWhitelistEntries(rawEmails: string[]): Promise<number> {
+  const uniqueEmails = Array.from(
+    new Set(rawEmails.map((raw) => normalizeEmailKey(raw)).filter(Boolean))
+  );
+  if (uniqueEmails.length === 0) return 0;
+
+  for (let i = 0; i < uniqueEmails.length; i += 400) {
+    const chunk = uniqueEmails.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const emailKey of chunk) {
+      batch.delete(doc(db, 'whitelist', emailKey));
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'whitelist');
+    }
+  }
+
+  return uniqueEmails.length;
+}
+
 export function subscribeAccessCodes(onData: (codes: AccessCode[]) => void): Unsubscribe {
   return onSnapshot(
     collection(db, 'accessCodes'),
@@ -3702,6 +3791,30 @@ export async function deleteAccessCode(codeId: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+export async function deleteAccessCodes(codeIds: string[]): Promise<number> {
+  const uniqueIds = Array.from(
+    new Set(codeIds.map((id) => id.trim().toUpperCase()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) return 0;
+
+  uniqueIds.forEach((cleanId) => assertValidId(cleanId, 'accessCodeId'));
+
+  for (let i = 0; i < uniqueIds.length; i += 400) {
+    const chunk = uniqueIds.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const cleanId of chunk) {
+      batch.delete(doc(db, 'accessCodes', cleanId));
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'accessCodes');
+    }
+  }
+
+  return uniqueIds.length;
 }
 
 // -----------------------------------------------------------------------------

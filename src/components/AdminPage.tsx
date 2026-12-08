@@ -18,7 +18,9 @@ import {
   bulkAddWhitelistEmails,
   createAccessCode,
   deleteAccessCode,
+  deleteAccessCodes,
   grantGlobalAdminByEmail,
+  removeWhitelistEntries,
   removeWhitelistEntry,
   revokeGlobalAdmin,
   setAccessCodeActive,
@@ -73,6 +75,9 @@ export function AdminPage({
   } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
+  const [selectedWhitelistEmails, setSelectedWhitelistEmails] = useState<Set<string>>(new Set());
+  const [confirmBulkWhitelistRemove, setConfirmBulkWhitelistRemove] = useState(false);
+  const [bulkWhitelistBusy, setBulkWhitelistBusy] = useState(false);
 
   // Access code generator state
   const [codeLabelInput, setCodeLabelInput] = useState('');
@@ -83,6 +88,9 @@ export function AdminPage({
     text: string;
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [selectedCodeIds, setSelectedCodeIds] = useState<Set<string>>(new Set());
+  const [confirmBulkCodeDelete, setConfirmBulkCodeDelete] = useState(false);
+  const [bulkCodeBusy, setBulkCodeBusy] = useState(false);
 
   // Global admin grant state
   const [adminEmailInput, setAdminEmailInput] = useState('');
@@ -134,6 +142,50 @@ export function AdminPage({
       return true;
     });
   }, [whitelist, searchQuery, statusFilter]);
+
+  useEffect(() => {
+    const validEmails = new Set(whitelist.map((w) => w.email));
+    setSelectedWhitelistEmails((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((email) => {
+        if (validEmails.has(email)) {
+          next.add(email);
+        } else {
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [whitelist]);
+
+  useEffect(() => {
+    const validIds = new Set(accessCodes.map((c) => c.id));
+    setSelectedCodeIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (validIds.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [accessCodes]);
+
+  const selectedVisibleWhitelistCount = useMemo(
+    () => filteredWhitelist.filter((entry) => selectedWhitelistEmails.has(entry.email)).length,
+    [filteredWhitelist, selectedWhitelistEmails]
+  );
+  const allVisibleWhitelistSelected =
+    filteredWhitelist.length > 0 && selectedVisibleWhitelistCount === filteredWhitelist.length;
+  const someVisibleWhitelistSelected =
+    selectedVisibleWhitelistCount > 0 && !allVisibleWhitelistSelected;
+
+  const allCodesSelected = accessCodes.length > 0 && selectedCodeIds.size === accessCodes.length;
+  const someCodesSelected = selectedCodeIds.size > 0 && !allCodesSelected;
 
   const handleCopyText = async (key: string, text: string) => {
     await navigator.clipboard.writeText(text);
@@ -231,6 +283,12 @@ export function AdminPage({
     setWhitelistFeedback(null);
     try {
       await removeWhitelistEntry(entry.email);
+      setSelectedWhitelistEmails((prev) => {
+        if (!prev.has(entry.email)) return prev;
+        const next = new Set(prev);
+        next.delete(entry.email);
+        return next;
+      });
       setWhitelistFeedback({
         kind: 'success',
         text: `Removed ${entry.email} from the whitelist.`,
@@ -240,6 +298,55 @@ export function AdminPage({
         kind: 'error',
         text: err instanceof Error ? err.message : 'Unable to remove whitelist entry.',
       });
+    }
+  };
+
+  const handleToggleSelectWhitelist = (email: string) => {
+    setConfirmBulkWhitelistRemove(false);
+    setSelectedWhitelistEmails((prev) => {
+      const next = new Set(prev);
+      if (next.has(email)) {
+        next.delete(email);
+      } else {
+        next.add(email);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSelectAllFilteredWhitelist = () => {
+    setConfirmBulkWhitelistRemove(false);
+    setSelectedWhitelistEmails((prev) => {
+      const next = new Set(prev);
+      if (allVisibleWhitelistSelected) {
+        filteredWhitelist.forEach((entry) => next.delete(entry.email));
+      } else {
+        filteredWhitelist.forEach((entry) => next.add(entry.email));
+      }
+      return next;
+    });
+  };
+
+  const handleBulkRemoveWhitelist = async () => {
+    if (selectedWhitelistEmails.size === 0 || bulkWhitelistBusy) return;
+    setBulkWhitelistBusy(true);
+    setWhitelistFeedback(null);
+    const targets = Array.from(selectedWhitelistEmails);
+    try {
+      const removedCount = await removeWhitelistEntries(targets);
+      setSelectedWhitelistEmails(new Set());
+      setConfirmBulkWhitelistRemove(false);
+      setWhitelistFeedback({
+        kind: 'success',
+        text: `Removed ${removedCount} ${removedCount === 1 ? 'entry' : 'entries'} from the whitelist.`,
+      });
+    } catch (err) {
+      setWhitelistFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Unable to remove selected whitelist entries.',
+      });
+    } finally {
+      setBulkWhitelistBusy(false);
     }
   };
 
@@ -297,11 +404,62 @@ export function AdminPage({
     setCodeFeedback(null);
     try {
       await deleteAccessCode(code.id);
+      setSelectedCodeIds((prev) => {
+        if (!prev.has(code.id)) return prev;
+        const next = new Set(prev);
+        next.delete(code.id);
+        return next;
+      });
     } catch (err) {
       setCodeFeedback({
         kind: 'error',
         text: err instanceof Error ? err.message : 'Unable to delete access code.',
       });
+    }
+  };
+
+  const handleToggleSelectCode = (codeId: string) => {
+    setConfirmBulkCodeDelete(false);
+    setSelectedCodeIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(codeId)) {
+        next.delete(codeId);
+      } else {
+        next.add(codeId);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSelectAllCodes = () => {
+    setConfirmBulkCodeDelete(false);
+    if (allCodesSelected) {
+      setSelectedCodeIds(new Set());
+    } else {
+      setSelectedCodeIds(new Set(accessCodes.map((c) => c.id)));
+    }
+  };
+
+  const handleBulkDeleteCodes = async () => {
+    if (selectedCodeIds.size === 0 || bulkCodeBusy) return;
+    setBulkCodeBusy(true);
+    setCodeFeedback(null);
+    const targets = Array.from(selectedCodeIds);
+    try {
+      const deletedCount = await deleteAccessCodes(targets);
+      setSelectedCodeIds(new Set());
+      setConfirmBulkCodeDelete(false);
+      setCodeFeedback({
+        kind: 'success',
+        text: `Deleted ${deletedCount} access ${deletedCount === 1 ? 'code' : 'codes'}.`,
+      });
+    } catch (err) {
+      setCodeFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Unable to delete selected access codes.',
+      });
+    } finally {
+      setBulkCodeBusy(false);
     }
   };
 
@@ -588,6 +746,82 @@ export function AdminPage({
                 </div>
               </div>
 
+              {/* Bulk Selection Bar */}
+              {(filteredWhitelist.length > 0 || selectedWhitelistEmails.size > 0) && (
+                <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-3">
+                    <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleWhitelistSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = someVisibleWhitelistSelected;
+                        }}
+                        onChange={handleToggleSelectAllFilteredWhitelist}
+                        disabled={filteredWhitelist.length === 0 || bulkWhitelistBusy}
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+                      />
+                      <span className="font-medium">
+                        {selectedWhitelistEmails.size > 0
+                          ? `${selectedWhitelistEmails.size} selected`
+                          : `Select all (${filteredWhitelist.length})`}
+                      </span>
+                    </label>
+                    {selectedWhitelistEmails.size > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedWhitelistEmails(new Set());
+                          setConfirmBulkWhitelistRemove(false);
+                        }}
+                        disabled={bulkWhitelistBusy}
+                        className="text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  {selectedWhitelistEmails.size > 0 && (
+                    <div className="flex items-center gap-2">
+                      {confirmBulkWhitelistRemove ? (
+                        <>
+                          <span className="text-[11px] text-red-700 dark:text-red-300 font-medium">
+                            Remove {selectedWhitelistEmails.size} selected?
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleBulkRemoveWhitelist}
+                            disabled={bulkWhitelistBusy}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-md whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>{bulkWhitelistBusy ? 'Removing...' : 'Confirm Remove'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmBulkWhitelistRemove(false)}
+                            disabled={bulkWhitelistBusy}
+                            className="px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmBulkWhitelistRemove(true)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/60 rounded-md transition-colors whitespace-nowrap"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Remove Selected ({selectedWhitelistEmails.size})</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Whitelist Entries Table */}
               <div className="border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-200 dark:divide-slate-800 max-h-[420px] overflow-y-auto">
                 {/* Permanent Bootstrap Admin Rows */}
@@ -619,15 +853,29 @@ export function AdminPage({
                 ) : (
                   filteredWhitelist.map((entry) => {
                     const canCreate = entry.canCreateBoards === true;
+                    const isSelected = selectedWhitelistEmails.has(entry.email);
                     return (
                       <div
                         key={entry.email}
-                        className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
+                        className={`px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs transition-colors ${
+                          isSelected
+                            ? 'bg-blue-50/60 dark:bg-blue-950/20'
+                            : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
+                        }`}
                       >
-                        <div className="min-w-0 space-y-0.5 flex-1">
-                          <div className="font-mono font-medium text-slate-900 dark:text-slate-100 truncate">
-                            {entry.email}
-                          </div>
+                        <div className="min-w-0 flex items-start gap-2.5 flex-1">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            disabled={bulkWhitelistBusy}
+                            onChange={() => handleToggleSelectWhitelist(entry.email)}
+                            aria-label={`Select ${entry.email}`}
+                            className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-600 shrink-0 cursor-pointer"
+                          />
+                          <div className="min-w-0 space-y-0.5 flex-1">
+                            <div className="font-mono font-medium text-slate-900 dark:text-slate-100 truncate">
+                              {entry.email}
+                            </div>
                           <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                             <span
                               className={
@@ -644,12 +892,13 @@ export function AdminPage({
                                 <span className="truncate">{entry.label}</span>
                               </>
                             )}
-                            {entry.inviteCode && (
-                              <>
-                                <span>·</span>
-                                <span className="font-mono">Code: {entry.inviteCode}</span>
-                              </>
-                            )}
+                              {entry.inviteCode && (
+                                <>
+                                  <span>·</span>
+                                  <span className="font-mono">Code: {entry.inviteCode}</span>
+                                </>
+                              )}
+                            </div>
                           </div>
                         </div>
 
@@ -768,6 +1017,82 @@ export function AdminPage({
                   </label>
                 </form>
 
+                {/* Bulk Selection Bar for Access Codes */}
+                {accessCodes.length > 0 && (
+                  <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={allCodesSelected}
+                          ref={(el) => {
+                            if (el) el.indeterminate = someCodesSelected;
+                          }}
+                          onChange={handleToggleSelectAllCodes}
+                          disabled={bulkCodeBusy}
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+                        />
+                        <span className="font-medium">
+                          {selectedCodeIds.size > 0
+                            ? `${selectedCodeIds.size} selected`
+                            : `Select all (${accessCodes.length})`}
+                        </span>
+                      </label>
+                      {selectedCodeIds.size > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCodeIds(new Set());
+                            setConfirmBulkCodeDelete(false);
+                          }}
+                          disabled={bulkCodeBusy}
+                          className="text-[11px] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    {selectedCodeIds.size > 0 && (
+                      <div className="flex items-center gap-2">
+                        {confirmBulkCodeDelete ? (
+                          <>
+                            <span className="text-[11px] text-red-700 dark:text-red-300 font-medium">
+                              Delete {selectedCodeIds.size} codes?
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleBulkDeleteCodes}
+                              disabled={bulkCodeBusy}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-md whitespace-nowrap"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>{bulkCodeBusy ? 'Deleting...' : 'Confirm Delete'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmBulkCodeDelete(false)}
+                              disabled={bulkCodeBusy}
+                              className="px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmBulkCodeDelete(true)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/70 bg-red-50/70 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/60 rounded-md transition-colors whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete Selected ({selectedCodeIds.size})</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Active/Paused Access Codes List */}
                 <div className="border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-200 dark:divide-slate-800 max-h-72 overflow-y-auto">
                   {accessCodes.length === 0 ? (
@@ -782,25 +1107,41 @@ export function AdminPage({
                           : `?access=${encodeURIComponent(code.id)}`;
                       const copiedCode = copiedId === `code:${code.id}`;
                       const copiedLink = copiedId === `link:${code.id}`;
+                      const isCodeSelected = selectedCodeIds.has(code.id);
 
                       return (
-                        <div key={code.id} className="p-3.5 space-y-2 text-xs">
+                        <div
+                          key={code.id}
+                          className={`p-3.5 space-y-2 text-xs transition-colors ${
+                            isCodeSelected ? 'bg-blue-50/60 dark:bg-blue-950/20' : ''
+                          }`}
+                        >
                           <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="font-mono text-sm font-bold tracking-wide text-slate-900 dark:text-slate-100">
-                                {code.id}
-                              </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                                <span
-                                  className={
-                                    code.active
-                                      ? 'font-medium text-emerald-600 dark:text-emerald-400'
-                                      : 'font-medium text-amber-600 dark:text-amber-400'
-                                  }
-                                >
-                                  {code.active ? 'Active' : 'Paused'}
-                                </span>
-                                {code.label ? ` · ${code.label}` : ' · No cohort label'}
+                            <div className="min-w-0 flex items-start gap-2.5">
+                              <input
+                                type="checkbox"
+                                checked={isCodeSelected}
+                                disabled={bulkCodeBusy}
+                                onChange={() => handleToggleSelectCode(code.id)}
+                                aria-label={`Select access code ${code.id}`}
+                                className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-600 shrink-0 cursor-pointer"
+                              />
+                              <div className="min-w-0">
+                                <div className="font-mono text-sm font-bold tracking-wide text-slate-900 dark:text-slate-100">
+                                  {code.id}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  <span
+                                    className={
+                                      code.active
+                                        ? 'font-medium text-emerald-600 dark:text-emerald-400'
+                                        : 'font-medium text-amber-600 dark:text-amber-400'
+                                    }
+                                  >
+                                    {code.active ? 'Active' : 'Paused'}
+                                  </span>
+                                  {code.label ? ` · ${code.label}` : ' · No cohort label'}
+                                </div>
                               </div>
                             </div>
 
