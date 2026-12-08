@@ -22,7 +22,8 @@ import {
 let testEnv: RulesTestEnvironment;
 
 const ADMIN = { uid: 'admin_1', email: 'btuttle@orangeusd.org', email_verified: true };
-const ADMIN_ALT = { uid: 'admin_2', email: 'tuttle1114@gmail.com', email_verified: true };
+const ADMIN_ALT = { uid: 'admin_2', email: 'co_admin@orangeusd.org', email_verified: true };
+const STUDENT_PERSONAL = { uid: 'student_personal', email: 'tuttle1114@gmail.com', email_verified: true };
 const SPOOF_ADMIN = { uid: 'spoof_1', email: 'btuttle@orangeusd.org', email_verified: false };
 const CREATOR = { uid: 'creator_a', email: 'creator@example.com', email_verified: true };
 const MEMBER_VIEWER = { uid: 'viewer_b', email: 'viewer@example.com', email_verified: true };
@@ -172,10 +173,18 @@ async function runTests() {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    await setDoc(doc(db, 'admins', ADMIN_ALT.uid), {
+      uid: ADMIN_ALT.uid,
+      displayName: 'Co-Admin',
+      addedBy: ADMIN.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
   });
 
   const dbAdmin = testEnv.authenticatedContext(ADMIN.uid, { email: ADMIN.email, email_verified: true }).firestore();
   const dbAdminAlt = testEnv.authenticatedContext(ADMIN_ALT.uid, { email: ADMIN_ALT.email, email_verified: true }).firestore();
+  const dbStudentPersonal = testEnv.authenticatedContext(STUDENT_PERSONAL.uid, { email: STUDENT_PERSONAL.email, email_verified: true }).firestore();
   const dbSpoof = testEnv.authenticatedContext(SPOOF_ADMIN.uid, { email: SPOOF_ADMIN.email, email_verified: false }).firestore();
   const dbCreator = testEnv.authenticatedContext(CREATOR.uid, { email: CREATOR.email, email_verified: true }).firestore();
   const dbViewer = testEnv.authenticatedContext(MEMBER_VIEWER.uid, { email: MEMBER_VIEWER.email, email_verified: true }).firestore();
@@ -522,6 +531,7 @@ async function runTests() {
     })
   );
   await assertSucceeds(getDoc(doc(dbBlockedExt, 'whitelist', UNWHITELISTED_EXTERNAL.email)));
+  await assertFails(getDocs(collection(dbStudentPersonal, 'boards')));
   await assertSucceeds(getDocs(collection(dbAdmin, 'whitelist')));
   await assertSucceeds(getDocs(collection(dbAdminAlt, 'whitelist')));
   await assertSucceeds(

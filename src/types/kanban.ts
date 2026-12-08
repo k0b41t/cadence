@@ -12,7 +12,6 @@ export const CODE_REGEX = /^[A-Z0-9]{8}$/;
 export const BOOTSTRAP_ADMIN_EMAIL = 'btuttle@orangeusd.org';
 export const BOOTSTRAP_ADMIN_EMAILS = [
   'btuttle@orangeusd.org',
-  'tuttle1114@gmail.com',
 ] as const;
 
 export const ALLOWED_SELF_JOIN_DOMAIN = 'orangeusd.org';

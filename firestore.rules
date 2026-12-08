@@ -20,7 +20,7 @@ service cloud.firestore {
     function isBootstrapAdmin() {
       return isVerifiedUser()
         && request.auth.token.email is string
-        && request.auth.token.email.lower() in ['btuttle@orangeusd.org', 'tuttle1114@gmail.com'];
+        && request.auth.token.email.lower() == 'btuttle@orangeusd.org';
     }
 
     function isAdmin() {
