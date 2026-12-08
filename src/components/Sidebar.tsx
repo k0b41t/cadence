@@ -264,13 +264,14 @@ export function Sidebar({
 
         <button
           type="button"
+          title={board.title}
           onClick={() => {
             onSelectBoard(board.id);
             onCloseMobile();
           }}
-          className="flex-1 min-w-0 flex items-center gap-2 pl-2.5 pr-1.5 py-2 text-xs text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          className="flex-1 min-w-0 flex items-center gap-1.5 pl-2 pr-1 py-1.5 text-[11px] leading-snug text-left rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
         >
-          <RowIcon className="w-3.5 h-3.5 shrink-0" />
+          <RowIcon className="w-3 h-3 shrink-0" />
           <span className="truncate">{board.title}</span>
         </button>
 
@@ -281,7 +282,7 @@ export function Sidebar({
               title="Drag to reorder"
               className="hidden lg:inline-flex items-center justify-center p-0.5 text-slate-400 dark:text-slate-500 cursor-grab active:cursor-grabbing"
             >
-              <GripVertical className="w-3.5 h-3.5" />
+              <GripVertical className="w-3 h-3" />
             </span>
             <button
               type="button"
@@ -292,9 +293,9 @@ export function Sidebar({
               disabled={index === 0}
               aria-label={`Move ${board.title} up`}
               title="Move up"
-              className="p-1 rounded text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              className="p-0.5 rounded text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-30 disabled:pointer-events-none transition-colors"
             >
-              <ArrowUp className="w-3.5 h-3.5" />
+              <ArrowUp className="w-3 h-3" />
             </button>
             <button
               type="button"
@@ -305,9 +306,9 @@ export function Sidebar({
               disabled={index === sectionBoards.length - 1}
               aria-label={`Move ${board.title} down`}
               title="Move down"
-              className="p-1 rounded text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              className="p-0.5 rounded text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/60 disabled:opacity-30 disabled:pointer-events-none transition-colors"
             >
-              <ArrowDown className="w-3.5 h-3.5" />
+              <ArrowDown className="w-3 h-3" />
             </button>
           </div>
         )}
@@ -325,10 +326,18 @@ export function Sidebar({
   const content = (
     <div className="h-full w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col">
       {/* Brand header */}
-      <div className="h-14 px-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-        <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
-          Cadence
-        </span>
+      <div className="h-12 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <img
+            src="/favicon.svg"
+            alt=""
+            aria-hidden="true"
+            className="w-5 h-5 rounded shrink-0"
+          />
+          <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
+            Cadence
+          </span>
+        </div>
         <div className="flex items-center gap-1 shrink-0">
           {onToggleDesktopCollapse && (
             <button
@@ -353,7 +362,7 @@ export function Sidebar({
       </div>
 
       {/* Board Actions */}
-      <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 shrink-0">
+      <div className="px-2.5 py-2 border-b border-slate-200 dark:border-slate-800 shrink-0">
         <div
           className={`grid gap-1.5 ${canCreateBoards ? 'grid-cols-2' : 'grid-cols-1'}`}
         >
@@ -365,9 +374,9 @@ export function Sidebar({
             }}
             aria-label="Join shared board"
             title="Join shared board via invite link"
-            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg transition-colors whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg transition-colors whitespace-nowrap"
           >
-            <Link2 className="w-3.5 h-3.5 shrink-0" />
+            <Link2 className="w-3 h-3 shrink-0" />
             <span>Join</span>
           </button>
           {canCreateBoards && (
@@ -378,9 +387,9 @@ export function Sidebar({
                 onCloseMobile();
               }}
               aria-label="Create new board"
-              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-950/70 border border-blue-200/80 dark:border-blue-900/60 rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-950/70 border border-blue-200/80 dark:border-blue-900/60 rounded-lg transition-colors whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <Plus className="w-3 h-3 shrink-0" />
               <span>New</span>
             </button>
           )}
@@ -389,22 +398,22 @@ export function Sidebar({
 
       {/* Boards list */}
       <div
-        className="flex-1 overflow-y-auto px-3 pt-2 pb-3 space-y-5"
+        className="flex-1 overflow-y-auto px-2.5 pt-2 pb-2.5 space-y-3.5"
         onDragLeave={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
             setDropTarget(null);
           }
         }}
       >
-        <div className="space-y-1.5">
+        <div className="space-y-1">
           <div className="px-2 flex items-center">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
               My Boards
             </span>
           </div>
 
           {myActiveBoards.length === 0 ? (
-            <p className="px-2 py-2 text-xs text-slate-500 dark:text-slate-400">
+            <p className="px-2 py-1.5 text-[11px] text-slate-500 dark:text-slate-400">
               No personal boards yet.
             </p>
           ) : (
@@ -418,9 +427,9 @@ export function Sidebar({
 
         {/* Shared Boards or All Workspace Boards for Admins */}
         {sharedOrOtherBoards.length > 0 && (
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <div className="px-2">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                 {isAdmin ? 'All Workspace Boards' : 'Shared with Me'}
               </span>
             </div>
@@ -433,9 +442,9 @@ export function Sidebar({
         )}
 
         {archivedBoards.length > 0 && (
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <div className="px-2">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                 Archived
               </span>
             </div>
@@ -449,7 +458,7 @@ export function Sidebar({
       </div>
 
       {/* Workspace Utilities, Admin Controls & User Footer */}
-      <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
+      <div className="p-2.5 border-t border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
         {isAdmin && (
           <button
             type="button"
@@ -457,7 +466,7 @@ export function Sidebar({
               onOpenAdminPanel();
               onCloseMobile();
             }}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+            className={`w-full flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium rounded-lg transition-colors ${
               isAdminPageActive
                 ? 'bg-blue-600 text-white'
                 : 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-950/70'
@@ -467,7 +476,7 @@ export function Sidebar({
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Workspace Admin</span>
             </span>
-            <span className="text-[11px]">{isAdminPageActive ? 'Active' : 'Manage'}</span>
+            <span className="text-[10px]">{isAdminPageActive ? 'Active' : 'Manage'}</span>
           </button>
         )}
 
@@ -521,27 +530,27 @@ export function Sidebar({
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 px-1.5 py-1">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-2 px-1 py-0.5">
+          <div className="flex items-center gap-2 min-w-0">
             {profile?.photoUrl && !avatarFailed ? (
               <img
                 src={profile.photoUrl}
                 alt={profile.displayName}
                 referrerPolicy="no-referrer"
                 onError={() => setAvatarFailed(true)}
-                className="w-8 h-8 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                className="w-7 h-7 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
               />
             ) : (
-              <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold flex items-center justify-center shrink-0">
                 {initials}
               </div>
             )}
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+              <div className="text-[11px] font-semibold text-slate-900 dark:text-slate-100 truncate">
                 {profile?.displayName || 'Workspace User'}
               </div>
               {userEmail && (
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
                   {userEmail}
                 </div>
               )}

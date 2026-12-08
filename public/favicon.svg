@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="cadence-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#1e293b" />
+    </linearGradient>
+    <linearGradient id="cadence-col1" x1="13" y1="15" x2="24" y2="49" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60a5fa" />
+      <stop offset="100%" stop-color="#2563eb" />
+    </linearGradient>
+    <linearGradient id="cadence-col2" x1="26.5" y1="15" x2="37.5" y2="49" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#0284c7" />
+    </linearGradient>
+    <linearGradient id="cadence-col3" x1="40" y1="15" x2="51" y2="35" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22d3ee" />
+      <stop offset="100%" stop-color="#06b6d4" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#cadence-bg)" stroke="#334155" stroke-width="2" />
+  <rect x="13" y="15" width="11" height="20" rx="3.5" fill="url(#cadence-col1)" />
+  <rect x="13" y="38" width="11" height="11" rx="3.5" fill="#3b82f6" fill-opacity="0.55" />
+  <rect x="26.5" y="15" width="11" height="12" rx="3.5" fill="#7dd3fc" fill-opacity="0.85" />
+  <rect x="26.5" y="30" width="11" height="19" rx="3.5" fill="url(#cadence-col2)" />
+  <rect x="40" y="15" width="11" height="22" rx="3.5" fill="url(#cadence-col3)" />
+  <rect x="40" y="40" width="11" height="9" rx="3.5" fill="#34d399" />
+</svg>
