@@ -1994,6 +1994,7 @@ function WorkspaceApp() {
           canEditTasks={effectivePermissions.canEditTasks}
           canDeleteTasks={effectivePermissions.canDeleteTasks}
           canAssignTasks={effectivePermissions.canAssignTasks}
+          roleLabel={effectivePermissions.roleLabel}
           initialFocusChat={taskModalFocusChat}
           onToggleSubtask={handleToggleSubtask}
           onClose={() => {

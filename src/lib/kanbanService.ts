@@ -2523,6 +2523,23 @@ export async function claimPendingBoardGrants(user: User): Promise<string[]> {
     }
 
     if (alreadyMember) {
+      const boardRefRef = doc(db, 'users', user.uid, 'boardRefs', grant.boardId);
+      const existingRef = await getDoc(boardRefRef).catch(() => null);
+      if (!existingRef || !existingRef.exists()) {
+        const healRefPayload: Record<string, unknown> = {
+          boardId: grant.boardId,
+          userId: user.uid,
+          boardTitle: sanitizeText(grant.boardTitle || 'Shared Board', LIMITS.BOARD_TITLE_MAX) || 'Shared Board',
+          boardOwnerId: grant.ownerId,
+          role: grant.role,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (typeof grant.customRoleName === 'string') {
+          healRefPayload.customRoleName = grant.customRoleName;
+        }
+        await setDoc(boardRefRef, healRefPayload).catch(() => {});
+      }
       await deleteDoc(grantDoc.ref).catch(() => {});
       await deleteDoc(doc(db, 'boards', grant.boardId, 'pendingMembers', emailHash)).catch(() => {});
       claimedBoardIds.push(grant.boardId);
@@ -2597,35 +2614,67 @@ export async function grantBoardAccessByUid(
     role === 'custom' && customRoleName
       ? sanitizeText(customRoleName, LIMITS.CUSTOM_ROLE_NAME_MAX)
       : '';
+  const cleanBoardTitle = sanitizeText(board.title, LIMITS.BOARD_TITLE_MAX) || 'Shared Board';
+
+  const memberRef = doc(db, 'boards', board.id, 'members', targetUid);
+  const boardRefDoc = doc(db, 'users', targetUid, 'boardRefs', board.id);
+  const [existingMemberSnap, existingBoardRefSnap] = await Promise.all([
+    getDoc(memberRef).catch(() => null),
+    getDoc(boardRefDoc).catch(() => null),
+  ]);
+
   const batch = writeBatch(db);
 
-  batch.set(doc(db, 'boards', board.id, 'members', targetUid), {
-    uid: targetUid,
-    boardId: board.id,
-    ownerId: board.ownerId,
-    displayName: cleanName,
-    role,
-    customRoleName: cleanRoleName,
-    canView: true,
-    canCreateTasks: permissions.canCreateTasks,
-    canEditTasks: permissions.canEditTasks,
-    canDeleteTasks: permissions.canDeleteTasks,
-    canManageColumns: permissions.canManageColumns,
-    canAssignTasks: permissions.canAssignTasks,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  if (existingMemberSnap?.exists()) {
+    batch.update(memberRef, {
+      role,
+      customRoleName: cleanRoleName,
+      canView: true,
+      canCreateTasks: permissions.canCreateTasks,
+      canEditTasks: permissions.canEditTasks,
+      canDeleteTasks: permissions.canDeleteTasks,
+      canManageColumns: permissions.canManageColumns,
+      canAssignTasks: permissions.canAssignTasks,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.set(memberRef, {
+      uid: targetUid,
+      boardId: board.id,
+      ownerId: board.ownerId,
+      displayName: cleanName,
+      role,
+      customRoleName: cleanRoleName,
+      canView: true,
+      canCreateTasks: permissions.canCreateTasks,
+      canEditTasks: permissions.canEditTasks,
+      canDeleteTasks: permissions.canDeleteTasks,
+      canManageColumns: permissions.canManageColumns,
+      canAssignTasks: permissions.canAssignTasks,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
 
-  batch.set(doc(db, 'users', targetUid, 'boardRefs', board.id), {
-    boardId: board.id,
-    userId: targetUid,
-    boardTitle: sanitizeText(board.title, LIMITS.BOARD_TITLE_MAX),
-    boardOwnerId: board.ownerId,
-    role,
-    customRoleName: cleanRoleName,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  if (existingBoardRefSnap?.exists()) {
+    batch.update(boardRefDoc, {
+      role,
+      customRoleName: cleanRoleName,
+      boardTitle: cleanBoardTitle,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.set(boardRefDoc, {
+      boardId: board.id,
+      userId: targetUid,
+      boardTitle: cleanBoardTitle,
+      boardOwnerId: board.ownerId,
+      role,
+      customRoleName: cleanRoleName,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
 
   try {
     await batch.commit();
@@ -2648,6 +2697,9 @@ export async function updateMemberPermissions(
     role === 'custom' && customRoleName
       ? sanitizeText(customRoleName, LIMITS.CUSTOM_ROLE_NAME_MAX)
       : '';
+  const cleanBoardTitle = sanitizeText(board.title, LIMITS.BOARD_TITLE_MAX) || 'Shared Board';
+  const boardRefDoc = doc(db, 'users', memberUid, 'boardRefs', board.id);
+  const existingBoardRefSnap = await getDoc(boardRefDoc).catch(() => null);
 
   const batch = writeBatch(db);
   batch.update(doc(db, 'boards', board.id, 'members', memberUid), {
@@ -2661,12 +2713,26 @@ export async function updateMemberPermissions(
     canAssignTasks: permissions.canAssignTasks,
     updatedAt: serverTimestamp(),
   });
-  batch.update(doc(db, 'users', memberUid, 'boardRefs', board.id), {
-    role,
-    customRoleName: cleanRoleName,
-    boardTitle: sanitizeText(board.title, LIMITS.BOARD_TITLE_MAX),
-    updatedAt: serverTimestamp(),
-  });
+
+  if (existingBoardRefSnap?.exists()) {
+    batch.update(boardRefDoc, {
+      role,
+      customRoleName: cleanRoleName,
+      boardTitle: cleanBoardTitle,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.set(boardRefDoc, {
+      boardId: board.id,
+      userId: memberUid,
+      boardTitle: cleanBoardTitle,
+      boardOwnerId: board.ownerId,
+      role,
+      customRoleName: cleanRoleName,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
 
   try {
     await batch.commit();
@@ -3091,6 +3157,26 @@ export async function redeemBoardInvite(
   try {
     const existingMember = await getDoc(doc(db, 'boards', boardId, 'members', user.uid));
     if (existingMember.exists()) {
+      const boardRefRef = doc(db, 'users', user.uid, 'boardRefs', boardId);
+      const existingRef = await getDoc(boardRefRef).catch(() => null);
+      if (!existingRef || !existingRef.exists()) {
+        const memData = existingMember.data() as BoardMember;
+        const healRefPayload: Record<string, unknown> = {
+          boardId,
+          userId: user.uid,
+          boardTitle:
+            sanitizeText(boardData?.title || 'Shared Board', LIMITS.BOARD_TITLE_MAX) ||
+            'Shared Board',
+          boardOwnerId: memData.ownerId,
+          role: memData.role,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (typeof memData.customRoleName === 'string') {
+          healRefPayload.customRoleName = memData.customRoleName;
+        }
+        await setDoc(boardRefRef, healRefPayload).catch(() => {});
+      }
       return { boardId, alreadyMember: true };
     }
   } catch {

@@ -63,6 +63,7 @@ interface TaskDetailModalProps {
   canEditTasks: boolean;
   canDeleteTasks: boolean;
   canAssignTasks: boolean;
+  roleLabel?: string;
   initialFocusChat?: boolean;
   onToggleSubtask?: (task: Task, subtask: Subtask, currentSubtasks: Subtask[]) => Promise<void> | void;
   onClose: () => void;
@@ -74,6 +75,7 @@ interface TaskMutationErrorContext {
   isCreator?: boolean;
   isAdmin?: boolean;
   canAssignTasks?: boolean;
+  roleLabel?: string;
 }
 
 function formatTaskMutationError(
@@ -103,9 +105,11 @@ function formatTaskMutationError(
       ? 'Admin'
       : ctx?.isCreator
         ? 'Board Creator'
-        : ctx?.canAssignTasks
-          ? 'Member with assign access'
-          : 'No assign access';
+        : ctx?.roleLabel
+          ? ctx.roleLabel
+          : ctx?.canAssignTasks
+            ? 'Member with assign access'
+            : 'No assign access';
     const details = [
       innerError,
       ctx?.boardStatus ? `board: ${ctx.boardStatus}` : '',
@@ -115,7 +119,7 @@ function formatTaskMutationError(
       .filter(Boolean)
       .join(' · ');
 
-    return `Permission denied while ${action}. Make sure the board is active and your role allows assigning tasks (${details}).`;
+    return `Permission denied while ${action}. Make sure the board is active and your role has permission (${details}).`;
   }
 
   return innerError || fallback;
@@ -143,6 +147,7 @@ export function TaskDetailModal({
   canEditTasks,
   canDeleteTasks,
   canAssignTasks,
+  roleLabel,
   initialFocusChat = false,
   onToggleSubtask,
   onClose,
@@ -417,6 +422,7 @@ export function TaskDetailModal({
           isCreator: board.ownerId === uid,
           isAdmin,
           canAssignTasks,
+          roleLabel,
         })
       );
       setSaving(false);
@@ -446,6 +452,7 @@ export function TaskDetailModal({
           isCreator: board.ownerId === uid,
           isAdmin,
           canAssignTasks,
+          roleLabel,
         })
       );
       setSaving(false);
@@ -469,6 +476,7 @@ export function TaskDetailModal({
           isCreator: board.ownerId === uid,
           isAdmin,
           canAssignTasks,
+          roleLabel,
         })
       );
     } finally {
@@ -493,6 +501,7 @@ export function TaskDetailModal({
         isCreator: board.ownerId === uid,
         isAdmin,
         canAssignTasks,
+        roleLabel,
       });
       setAssigneeError(formatted);
       setErrorMsg(formatted);
@@ -518,6 +527,7 @@ export function TaskDetailModal({
         isCreator: board.ownerId === uid,
         isAdmin,
         canAssignTasks,
+        roleLabel,
       });
       setReviewError(formatted);
       setErrorMsg(formatted);
@@ -551,6 +561,7 @@ export function TaskDetailModal({
         isCreator: board.ownerId === uid,
         isAdmin,
         canAssignTasks,
+        roleLabel,
       });
       setReviewError(formatted);
       setErrorMsg(formatted);
