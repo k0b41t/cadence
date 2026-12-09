@@ -481,6 +481,54 @@ async function runTests() {
     })
   );
   await assertSucceeds(
+    updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_ok'), {
+      title: 'Manager Updated Title',
+      description: 'Updated notes from board manager',
+      priority: 'high',
+      tags: ['sprint'],
+      dueDate: '2026-12-20',
+      completed: false,
+      completedAt: '',
+      placedOnColumnAt: '2026-12-12',
+      assigneeId: '',
+      links: [],
+      milestones: [{ id: 'ms_1', title: 'Review Gate', date: '2026-12-18' }],
+      notificationsEnabled: true,
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_ok'), {
+      columnId: 'col_1',
+      position: 3000,
+      placedOnColumnAt: '2026-12-12',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_ok'), {
+      title: 'Contributor Updated Title',
+      description: '',
+      priority: 'medium',
+      tags: [],
+      dueDate: '',
+      completed: false,
+      completedAt: '',
+      placedOnColumnAt: '2026-12-12',
+      assigneeId: '',
+      links: [],
+      milestones: [],
+      notificationsEnabled: true,
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    updateDoc(doc(dbViewer, 'boards', 'board_1', 'tasks', 'task_ok'), {
+      title: 'Viewer Forbidden',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
     setDoc(doc(dbViewer, 'boards', 'board_1', 'messages', 'msg_ok1'), {
       id: 'msg_ok1',
       boardId: 'board_1',

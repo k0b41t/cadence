@@ -144,7 +144,7 @@ service cloud.firestore {
     }
 
     function memberCanAssign(memberData) {
-      return memberData.role == 'manager'
+      return (('role' in memberData) && memberData.role == 'manager')
         || (('canAssignTasks' in memberData) && memberData.canAssignTasks == true);
     }
 
@@ -160,28 +160,35 @@ service cloud.firestore {
       let m = getMember(boardId, request.auth.uid);
       return isAdmin()
         || isBoardOwner(boardId)
-        || (m != null && m.data.canCreateTasks == true);
+        || (m != null && ('canCreateTasks' in m.data) && m.data.canCreateTasks == true);
     }
 
     function canEditTasksOnBoard(boardId) {
       let m = getMember(boardId, request.auth.uid);
       return isAdmin()
         || isBoardOwner(boardId)
-        || (m != null && m.data.canEditTasks == true);
+        || (m != null && ('canEditTasks' in m.data) && m.data.canEditTasks == true);
+    }
+
+    function canAssignTasksOnBoard(boardId) {
+      let m = getMember(boardId, request.auth.uid);
+      return isAdmin()
+        || isBoardOwner(boardId)
+        || (m != null && memberCanAssign(m.data));
     }
 
     function canDeleteTasksOnBoard(boardId) {
       let m = getMember(boardId, request.auth.uid);
       return isAdmin()
         || isBoardOwner(boardId)
-        || (m != null && m.data.canDeleteTasks == true);
+        || (m != null && ('canDeleteTasks' in m.data) && m.data.canDeleteTasks == true);
     }
 
     function canManageColumnsOnBoard(boardId) {
       let m = getMember(boardId, request.auth.uid);
       return isAdmin()
         || isBoardOwner(boardId)
-        || (m != null && m.data.canManageColumns == true);
+        || (m != null && ('canManageColumns' in m.data) && m.data.canManageColumns == true);
     }
 
     function assigneeUnchanged() {
@@ -196,29 +203,10 @@ service cloud.firestore {
         || (!('reviewerId' in existing()) && ('reviewerId' in incoming()) && incoming().reviewerId == '');
     }
 
-    function isAllowedTaskEditAffectedKeys() {
-      return incoming().diff(existing()).affectedKeys().hasOnly(['columnId', 'position', 'placedOnColumnAt', 'updatedAt'])
-        || incoming().diff(existing()).affectedKeys().hasOnly(['columnId', 'position', 'updatedAt'])
-        || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'completedAt', 'placedOnColumnAt', 'assigneeId', 'links', 'milestones', 'notificationsEnabled', 'updatedAt'])
-        || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'completedAt', 'placedOnColumnAt', 'assigneeId', 'links', 'milestones', 'updatedAt'])
-        || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'assigneeId', 'updatedAt'])
-        || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'updatedAt'])
-        || incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'completedAt', 'updatedAt'])
-        || incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt'])
-        || incoming().diff(existing()).affectedKeys().hasOnly(['notificationsEnabled', 'updatedAt'])
-        || incoming().diff(existing()).affectedKeys().hasOnly(['reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt']);
-    }
-
-    function isAllowedTaskAssignAffectedKeys() {
-      return incoming().diff(existing()).affectedKeys().hasOnly(['assigneeId', 'updatedAt'])
-        || incoming().diff(existing()).affectedKeys().hasOnly(['reviewerId', 'updatedAt'])
-        || incoming().diff(existing()).affectedKeys().hasOnly(['reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
-        || incoming().diff(existing()).affectedKeys().hasOnly(['reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt']);
-    }
-
     function canMemberCreateTask(boardId, hasAssignInput) {
       let m = getMember(boardId, request.auth.uid);
       return m != null
+        && ('canCreateTasks' in m.data)
         && m.data.canCreateTasks == true
         && (!hasAssignInput || memberCanAssign(m.data));
     }
@@ -241,38 +229,6 @@ service cloud.firestore {
         && (isAdmin() || canCreateTaskAsMemberOrOwner(boardId, boardDoc))
         && isValidTaskPerson(boardId, boardDoc.data.ownerId, incoming().assigneeId)
         && (!('reviewerId' in incoming()) || isValidTaskPerson(boardId, boardDoc.data.ownerId, incoming().reviewerId));
-    }
-
-    function canMemberUpdateTask(boardId) {
-      let m = getMember(boardId, request.auth.uid);
-      let canEdit = m != null && m.data.canEditTasks == true;
-      let canAssign = m != null && memberCanAssign(m.data);
-      return m != null
-        && (assigneeUnchanged() || canAssign)
-        && (reviewerUnchanged() || canAssign)
-        && (
-          (canEdit && isAllowedTaskEditAffectedKeys())
-          || (canAssign && isAllowedTaskAssignAffectedKeys())
-        );
-    }
-
-    function canUpdateTaskAuthorized(boardId) {
-      let boardDoc = getBoard(boardId);
-      let isOwnerActor = existing().ownerId == request.auth.uid
-        || (boardDoc != null && boardDoc.data.ownerId == request.auth.uid);
-      return (
-        isAdmin() || (
-          isWhitelistedEmail()
-          && boardDoc != null
-          && boardDoc.data.status == 'active'
-          && (
-            (isOwnerActor && (isAllowedTaskEditAffectedKeys() || isAllowedTaskAssignAffectedKeys()))
-            || (!isOwnerActor && canMemberUpdateTask(boardId))
-          )
-        )
-      )
-      && (assigneeUnchanged() || isValidTaskPerson(boardId, existing().ownerId, incoming().assigneeId) || (boardDoc != null && incoming().assigneeId == boardDoc.data.ownerId))
-      && (reviewerUnchanged() || isValidTaskPerson(boardId, existing().ownerId, incoming().reviewerId) || (boardDoc != null && incoming().reviewerId == boardDoc.data.ownerId));
     }
 
     function inviteMatchesMember(boardId, inviteId, data) {
@@ -1283,7 +1239,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(incoming().columnId))
           && canCreateTaskAuthorized(boardId);
 
-        allow update: if isVerifiedUser()
+        allow update: if isAllowedWorkspaceUser()
           && isValidId(boardId)
           && isValidId(taskId)
           && isValidTask(incoming(), boardId, taskId)
@@ -1303,7 +1259,40 @@ service cloud.firestore {
             incoming().columnId == existing().columnId
             || exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(incoming().columnId))
           )
-          && canUpdateTaskAuthorized(boardId);
+          && (assigneeUnchanged() || isValidTaskPerson(boardId, existing().ownerId, incoming().assigneeId))
+          && (reviewerUnchanged() || isValidTaskPerson(boardId, existing().ownerId, incoming().reviewerId))
+          && (
+            isAdmin() || (
+              isBoardActive(boardId)
+              && (assigneeUnchanged() || canAssignTasksOnBoard(boardId))
+              && (reviewerUnchanged() || canAssignTasksOnBoard(boardId))
+              && (
+                (
+                  canEditTasksOnBoard(boardId)
+                  && (
+                    incoming().diff(existing()).affectedKeys().hasOnly(['columnId', 'position', 'placedOnColumnAt', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['columnId', 'position', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'completedAt', 'placedOnColumnAt', 'assigneeId', 'links', 'milestones', 'notificationsEnabled', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'completedAt', 'placedOnColumnAt', 'assigneeId', 'links', 'milestones', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'assigneeId', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'completedAt', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['notificationsEnabled', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
+                  )
+                ) || (
+                  canAssignTasksOnBoard(boardId)
+                  && (
+                    incoming().diff(existing()).affectedKeys().hasOnly(['assigneeId', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['reviewerId', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt']) ||
+                    incoming().diff(existing()).affectedKeys().hasOnly(['reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
+                  )
+                )
+              )
+            )
+          );
 
         allow delete: if isAllowedWorkspaceUser()
           && isValidId(boardId)
