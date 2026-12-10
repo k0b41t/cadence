@@ -52,6 +52,7 @@ import {
   type TaskMessage,
   type TaskMilestone,
 } from '../types/kanban';
+import { BlockedPanel } from './BlockedPanel';
 import { activeMentionQuery, extractMentionUids, insertMention, splitMentions, type MentionPerson } from '../lib/mentions';
 
 interface TaskDetailModalProps {
@@ -711,6 +712,17 @@ export function TaskDetailModal({
               {errorMsg}
             </div>
           )}
+
+          <BlockedPanel
+            uid={uid}
+            task={task}
+            boardTasks={allTasks}
+            people={mentionPeople}
+            canFlag={
+              isAdmin ||
+              (board.status === 'active' && (canEditTasks || canAssignTasks || (Boolean(task.assigneeId) && task.assigneeId === uid)))
+            }
+          />
 
           <form id="task-edit-form" onSubmit={handleSave} className="space-y-5">
             <div className="space-y-1.5">

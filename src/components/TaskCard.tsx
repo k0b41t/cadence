@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from 'react';
-import { BellOff, Check, ChevronDown, Circle, Flag, GitPullRequest, Link2, MessageSquare, ShieldCheck } from 'lucide-react';
+import { AlertOctagon, BellOff, Check, ChevronDown, Circle, Flag, GitPullRequest, Link2, MessageSquare, ShieldCheck } from 'lucide-react';
 import type { Priority, Subtask, Task } from '../types/kanban';
+import { blockedReasonLabel, formatBlockDuration, getBlockAge, isTaskBlocked } from '../lib/blocked';
 
 interface TaskCardProps {
   task: Task;
@@ -161,6 +162,9 @@ export function TaskCard({
     );
   }
 
+  const isBlocked = isTaskBlocked(task);
+  const blockAge = isBlocked ? getBlockAge(task) : null;
+
   const hasPeopleLines = Boolean(assigneeName || reviewerName || task.reviewed);
 
   return (
@@ -180,10 +184,29 @@ export function TaskCard({
           onClick(task);
         }
       }}
-      className={`cadence-task-card group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3 text-left transition-all duration-150 cursor-pointer hover:border-slate-300 dark:hover:border-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
-        isDragging ? 'opacity-40 scale-[0.99]' : 'opacity-100'
-      }`}
+      className={`cadence-task-card group bg-white dark:bg-slate-900 border rounded-lg p-3 text-left transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+        isBlocked
+          ? 'border-red-400 dark:border-red-700 ring-1 ring-red-400/60 dark:ring-red-700/60 bg-red-50/60 dark:bg-red-950/20'
+          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+      } ${isDragging ? 'opacity-40 scale-[0.99]' : 'opacity-100'}`}
     >
+      {isBlocked && (
+        <div
+          className="flex items-center gap-1.5 mb-2 text-[11px] font-semibold text-red-700 dark:text-red-300"
+          title={`Blocked: ${blockedReasonLabel(task.blockedReason)}${task.blockedNote ? ` — ${task.blockedNote}` : ''}`}
+        >
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-600 text-white uppercase tracking-wide">
+            <AlertOctagon className="w-3 h-3" />
+            Blocked
+          </span>
+          <span className="truncate font-medium">{blockedReasonLabel(task.blockedReason)}</span>
+          {blockAge?.escalatesAt && (
+            <span className={`ml-auto shrink-0 font-mono tabular-nums ${blockAge.escalated ? 'text-red-700 dark:text-red-300' : 'text-red-600/80 dark:text-red-400/80'}`}>
+              {formatBlockDuration(blockAge.schoolMs)}
+            </span>
+          )}
+        </div>
+      )}
       <div className="flex items-start gap-2.5">
         <div className="flex flex-col items-center gap-2 shrink-0 w-4">
           <button

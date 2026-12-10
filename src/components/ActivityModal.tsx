@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { History, Search, X } from 'lucide-react';
 import { subscribeBoardActivity } from '../lib/kanbanService';
 import type { ActivityEntry, Board, BoardMember, Column, Task } from '../types/kanban';
+import { blockedReasonLabel } from '../lib/blocked';
 
 interface ActivityModalProps {
   board: Board;
@@ -91,6 +92,10 @@ export function ActivityModal({ board, columns, tasks, members, onOpenTask, onCl
         return 'withdrew the review of';
       case 'deleted':
         return 'deleted';
+      case 'blocked':
+        return `flagged as blocked (${blockedReasonLabel(e.detail).toLowerCase()}):`;
+      case 'unblocked':
+        return 'unblocked';
       default:
         return 'changed';
     }
@@ -186,6 +191,9 @@ export function ActivityModal({ board, columns, tasks, members, onOpenTask, onCl
                       </button>
                     ) : (
                       <span className="font-medium">{title}</span>
+                    )}
+                    {e.action === 'unblocked' && e.detail && (
+                      <span className="block mt-0.5 text-slate-500 dark:text-slate-400">Solved: {e.detail}</span>
                     )}
                   </p>
                   <span className="text-slate-400 dark:text-slate-500 whitespace-nowrap tabular-nums shrink-0">
