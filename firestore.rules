@@ -203,32 +203,119 @@ service cloud.firestore {
         || (!('reviewerId' in existing()) && ('reviewerId' in incoming()) && incoming().reviewerId == '');
     }
 
+    // Task create authorization. Values are computed once via `let` to stay under the
+    // 1,000-expression limit (large new tasks with links/milestones/tags exceeded it).
+    function canCreateTask(boardId, taskId) {
+      let data = request.resource.data;
+      let keys = data.keys();
+      return keys.hasAll(['id', 'boardId', 'columnId', 'ownerId', 'createdBy', 'assigneeId', 'title', 'description', 'priority', 'position', 'tags', 'dueDate', 'completed', 'createdAt', 'updatedAt'])
+        && keys.hasOnly(['id', 'boardId', 'columnId', 'ownerId', 'createdBy', 'assigneeId', 'title', 'description', 'priority', 'position', 'tags', 'dueDate', 'completed', 'placedOnColumnAt', 'completedAt', 'links', 'milestones', 'notificationsEnabled', 'reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'createdAt', 'updatedAt'])
+        && isValidTask(data, boardId, taskId)
+        && data.createdBy == request.auth.uid
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(data.columnId))
+        && canCreateTaskAuthorized(boardId, data);
+    }
+
+    function canCreateTaskAuthorized(boardId, data) {
+      let boardDoc = getBoard(boardId);
+      let ownerId = boardDoc.data.ownerId;
+      let hasReviewer = 'reviewerId' in data;
+      let hasAssignInput = data.assigneeId != '' || (hasReviewer && data.reviewerId != '');
+      return boardDoc != null
+        && data.ownerId == ownerId
+        && (isAdmin() || (
+          isWhitelistedEmail()
+          && boardDoc.data.status == 'active'
+          && (ownerId == request.auth.uid || canMemberCreateTask(boardId, hasAssignInput))
+        ))
+        && isValidTaskPerson(boardId, ownerId, data.assigneeId)
+        && (!hasReviewer || isValidTaskPerson(boardId, ownerId, data.reviewerId));
+    }
+
     function canMemberCreateTask(boardId, hasAssignInput) {
       let m = getMember(boardId, request.auth.uid);
       return m != null
-        && ('canCreateTasks' in m.data)
-        && m.data.canCreateTasks == true
+        && m.data.get('canCreateTasks', false) == true
         && (!hasAssignInput || memberCanAssign(m.data));
     }
 
-    function canCreateTaskAsMemberOrOwner(boardId, boardDoc) {
-      let isOwnerActor = boardDoc.data.ownerId == request.auth.uid;
-      let hasAssignInput = incoming().assigneeId != '' || ('reviewerId' in incoming() && incoming().reviewerId != '');
-      return isWhitelistedEmail()
-        && boardDoc.data.status == 'active'
-        && (
-          isOwnerActor
-          || canMemberCreateTask(boardId, hasAssignInput)
-        );
+    // Validates only the fields this write changes (unchanged fields were validated when
+    // written). Re-validating the whole task on every save pushed large tasks (many links,
+    // milestones, tags) past the 1,000-expression limit.
+    function isValidTaskChanges(data, keys) {
+      return (!keys.hasAny(['columnId']) || isValidId(data.columnId))
+        && (!keys.hasAny(['assigneeId']) || isValidOptionalId(data.assigneeId))
+        && (!keys.hasAny(['title']) || (data.title is string && data.title.size() >= 1 && data.title.size() <= 140))
+        && (!keys.hasAny(['description']) || (data.description is string && data.description.size() <= 2000))
+        && (!keys.hasAny(['priority']) || data.priority in ['low', 'medium', 'high', 'urgent'])
+        && (!keys.hasAny(['position']) || (data.position is number && data.position >= 0 && data.position <= 1000000))
+        && (!keys.hasAny(['tags']) || isValidTags(data.tags))
+        && (!keys.hasAny(['dueDate']) || isValidDateString(data.dueDate))
+        && (!keys.hasAny(['completed']) || data.completed is bool)
+        && (!keys.hasAny(['placedOnColumnAt']) || isValidDateString(data.placedOnColumnAt))
+        && (!keys.hasAny(['completedAt']) || isValidDateString(data.completedAt))
+        && (!keys.hasAny(['links']) || isValidTaskLinks(data.links))
+        && (!keys.hasAny(['milestones']) || isValidTaskMilestones(data.milestones))
+        && (!keys.hasAny(['notificationsEnabled']) || data.notificationsEnabled is bool)
+        && (!keys.hasAny(['reviewerId']) || isValidOptionalId(data.reviewerId))
+        && (!keys.hasAny(['reviewed']) || data.reviewed is bool)
+        && (!keys.hasAny(['reviewedAt']) || isValidDateString(data.reviewedAt))
+        && (!keys.hasAny(['reviewedBy']) || isValidOptionalId(data.reviewedBy));
     }
 
-    function canCreateTaskAuthorized(boardId) {
-      let boardDoc = getBoard(boardId);
-      return boardDoc != null
-        && incoming().ownerId == boardDoc.data.ownerId
-        && (isAdmin() || canCreateTaskAsMemberOrOwner(boardId, boardDoc))
-        && isValidTaskPerson(boardId, boardDoc.data.ownerId, incoming().assigneeId)
-        && (!('reviewerId' in incoming()) || isValidTaskPerson(boardId, boardDoc.data.ownerId, incoming().reviewerId));
+    // Task update authorization. Every expensive value (affected keys, board, member,
+    // assignee/reviewer change) is computed exactly once via `let` so the rule stays far
+    // below Firestore's 1,000-expression-per-request limit. The previous inline version
+    // re-ran diff().affectedKeys() 14x and hit that limit, denying every task edit.
+    function canUpdateTaskAuthorized(boardId) {
+      let data = incoming();
+      let prev = existing();
+      let keys = data.diff(prev).affectedKeys();
+      let assigneeSame = !keys.hasAny(['assigneeId'])
+        || (!('assigneeId' in prev) && data.assigneeId == '');
+      let reviewerSame = !keys.hasAny(['reviewerId'])
+        || (!('reviewerId' in prev) && data.reviewerId == '');
+      return !keys.hasAny(['id', 'boardId', 'ownerId', 'createdBy', 'createdAt'])
+        && data.updatedAt == request.time
+        && isValidTaskChanges(data, keys)
+        && (
+          !('reviewedBy' in data)
+          || data.reviewedBy == ''
+          || (('reviewedBy' in prev) && data.reviewedBy == prev.reviewedBy)
+          || data.reviewedBy == request.auth.uid
+        )
+        && (
+          !keys.hasAny(['columnId'])
+          || exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(data.columnId))
+        )
+        && (assigneeSame || isValidTaskPerson(boardId, prev.ownerId, data.assigneeId))
+        && (reviewerSame || isValidTaskPerson(boardId, prev.ownerId, data.reviewerId))
+        && (isAdmin() || canMemberOrOwnerUpdateTask(boardId, keys, assigneeSame, reviewerSame));
+    }
+
+    function canMemberOrOwnerUpdateTask(boardId, keys, assigneeSame, reviewerSame) {
+      let board = getBoard(boardId);
+      let m = getMember(boardId, request.auth.uid);
+      let isOwnerActor = board != null && board.data.ownerId == request.auth.uid;
+      let canEdit = isOwnerActor || (m != null && m.data.get('canEditTasks', false) == true);
+      let canAssign = isOwnerActor || (m != null && memberCanAssign(m.data));
+      return board != null
+        && board.data.status == 'active'
+        && (assigneeSame || canAssign)
+        && (reviewerSame || canAssign)
+        && (
+          (canEdit && (
+            keys.hasOnly(['columnId', 'position', 'placedOnColumnAt', 'updatedAt'])
+            || keys.hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'completedAt', 'placedOnColumnAt', 'assigneeId', 'links', 'milestones', 'notificationsEnabled', 'updatedAt'])
+            || keys.hasOnly(['reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
+          ))
+          || (canAssign && (
+            keys.hasOnly(['assigneeId', 'updatedAt'])
+            || keys.hasOnly(['reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
+          ))
+        );
     }
 
     function inviteMatchesMember(boardId, inviteId, data) {
@@ -567,13 +654,16 @@ service cloud.firestore {
         && (milestones.size() == 0 || isValidTaskMilestoneItem(milestones[0]));
     }
 
+    // Used by task create only (updates validate just the changed fields). Checks that the
+    // create rule already enforces (id/boardId match the path, createdBy == auth uid,
+    // timestamps == request.time, ownerId == board owner) are not repeated here, to keep the
+    // whole create under Firestore's 1,000-expression limit.
     function isValidTask(data, boardId, taskId) {
-      return data.id is string && data.id == taskId && isValidId(data.id)
-        && data.boardId is string && data.boardId == boardId && isValidId(data.boardId)
-        && data.columnId is string && isValidId(data.columnId)
-        && data.ownerId is string && isValidId(data.ownerId)
-        && (!('createdBy' in data) || isValidId(data.createdBy))
-        && (!('assigneeId' in data) || isValidOptionalId(data.assigneeId))
+      return data.id == taskId
+        && data.boardId == boardId
+        && isValidId(data.columnId)
+        && data.ownerId is string
+        && isValidOptionalId(data.assigneeId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.description is string && data.description.size() <= 2000
         && data.priority in ['low', 'medium', 'high', 'urgent']
@@ -581,17 +671,15 @@ service cloud.firestore {
         && isValidTags(data.tags)
         && isValidDateString(data.dueDate)
         && data.completed is bool
-        && (!('placedOnColumnAt' in data) || isValidDateString(data.placedOnColumnAt))
-        && (!('completedAt' in data) || isValidDateString(data.completedAt))
-        && (!('links' in data) || isValidTaskLinks(data.links))
-        && (!('milestones' in data) || isValidTaskMilestones(data.milestones))
-        && (!('notificationsEnabled' in data) || data.notificationsEnabled is bool)
-        && (!('reviewerId' in data) || isValidOptionalId(data.reviewerId))
-        && (!('reviewed' in data) || data.reviewed is bool)
-        && (!('reviewedAt' in data) || isValidDateString(data.reviewedAt))
-        && (!('reviewedBy' in data) || isValidOptionalId(data.reviewedBy))
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && isValidDateString(data.get('placedOnColumnAt', ''))
+        && isValidDateString(data.get('completedAt', ''))
+        && isValidTaskLinks(data.get('links', []))
+        && isValidTaskMilestones(data.get('milestones', []))
+        && data.get('notificationsEnabled', true) is bool
+        && isValidOptionalId(data.get('reviewerId', ''))
+        && data.get('reviewed', false) is bool
+        && isValidDateString(data.get('reviewedAt', ''))
+        && isValidOptionalId(data.get('reviewedBy', ''));
     }
 
     function isValidSubtask(data, boardId, taskId, subtaskId) {
@@ -1230,69 +1318,12 @@ service cloud.firestore {
         allow create: if isVerifiedUser()
           && isValidId(boardId)
           && isValidId(taskId)
-          && incoming().keys().hasAll(['id', 'boardId', 'columnId', 'ownerId', 'createdBy', 'assigneeId', 'title', 'description', 'priority', 'position', 'tags', 'dueDate', 'completed', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['id', 'boardId', 'columnId', 'ownerId', 'createdBy', 'assigneeId', 'title', 'description', 'priority', 'position', 'tags', 'dueDate', 'completed', 'placedOnColumnAt', 'completedAt', 'links', 'milestones', 'notificationsEnabled', 'reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'createdAt', 'updatedAt'])
-          && isValidTask(incoming(), boardId, taskId)
-          && incoming().createdBy == request.auth.uid
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time
-          && exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(incoming().columnId))
-          && canCreateTaskAuthorized(boardId);
+          && canCreateTask(boardId, taskId);
 
         allow update: if isAllowedWorkspaceUser()
           && isValidId(boardId)
           && isValidId(taskId)
-          && isValidTask(incoming(), boardId, taskId)
-          && incoming().id == existing().id
-          && incoming().boardId == existing().boardId
-          && incoming().ownerId == existing().ownerId
-          && (!('createdBy' in existing()) || incoming().createdBy == existing().createdBy)
-          && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time
-          && (
-            !('reviewedBy' in incoming())
-            || incoming().reviewedBy == ''
-            || (('reviewedBy' in existing()) && incoming().reviewedBy == existing().reviewedBy)
-            || incoming().reviewedBy == request.auth.uid
-          )
-          && (
-            incoming().columnId == existing().columnId
-            || exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(incoming().columnId))
-          )
-          && (assigneeUnchanged() || isValidTaskPerson(boardId, existing().ownerId, incoming().assigneeId))
-          && (reviewerUnchanged() || isValidTaskPerson(boardId, existing().ownerId, incoming().reviewerId))
-          && (
-            isAdmin() || (
-              isBoardActive(boardId)
-              && (assigneeUnchanged() || canAssignTasksOnBoard(boardId))
-              && (reviewerUnchanged() || canAssignTasksOnBoard(boardId))
-              && (
-                (
-                  canEditTasksOnBoard(boardId)
-                  && (
-                    incoming().diff(existing()).affectedKeys().hasOnly(['columnId', 'position', 'placedOnColumnAt', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['columnId', 'position', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'completedAt', 'placedOnColumnAt', 'assigneeId', 'links', 'milestones', 'notificationsEnabled', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'completedAt', 'placedOnColumnAt', 'assigneeId', 'links', 'milestones', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'assigneeId', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'completedAt', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['notificationsEnabled', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
-                  )
-                ) || (
-                  canAssignTasksOnBoard(boardId)
-                  && (
-                    incoming().diff(existing()).affectedKeys().hasOnly(['assigneeId', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['reviewerId', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt']) ||
-                    incoming().diff(existing()).affectedKeys().hasOnly(['reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
-                  )
-                )
-              )
-            )
-          );
+          && canUpdateTaskAuthorized(boardId);
 
         allow delete: if isAllowedWorkspaceUser()
           && isValidId(boardId)
