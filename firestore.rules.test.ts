@@ -739,6 +739,68 @@ async function runTests() {
 
   await assertSucceeds(deleteDoc(doc(dbAdmin, 'accessCodes', 'CADSP26A')));
 
+  // ---------------------------------------------------------------------------
+  // Regression: Firestore's 1,000-expression limit. Full TaskDetailModal saves and
+  // large new tasks used to exceed it, denying every non-admin user
+  // ("Missing or insufficient permissions" even for Board Managers and creators).
+  // ---------------------------------------------------------------------------
+  const bigLinks = Array.from({ length: 8 }, (_, k) => ({ label: `Link ${k}`, url: `https://example.com/${k}`, kind: 'doc' }));
+  const bigMilestones = Array.from({ length: 8 }, (_, k) => ({ id: `ms_${k}`, title: `Milestone ${k}`, date: `2026-12-1${k}` }));
+  const fullSave = (assigneeId: string) => ({
+    title: 'Full save',
+    description: 'Saved from the task detail modal',
+    priority: 'high',
+    tags: ['a', 'b', 'c', 'd', 'e'],
+    dueDate: '2026-12-20',
+    completed: false,
+    completedAt: '',
+    placedOnColumnAt: '2026-12-09',
+    assigneeId,
+    links: bigLinks,
+    milestones: bigMilestones,
+    notificationsEnabled: true,
+    updatedAt: serverTimestamp(),
+  });
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), fullSave(CREATOR.uid)));
+  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1', 'tasks', 'task_1'), fullSave(MEMBER_MANAGER.uid)));
+  await assertSucceeds(
+    updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), {
+      columnId: 'col_1',
+      position: 5000,
+      placedOnColumnAt: '2026-12-10',
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(updateDoc(doc(dbViewer, 'boards', 'board_1', 'tasks', 'task_1'), fullSave('')));
+  for (const [actor, actorDb] of [[MEMBER_MANAGER, dbManager], [CREATOR, dbCreator]] as const) {
+    const bigTaskId = `task_big_${actor.uid}`;
+    await assertSucceeds(
+      setDoc(doc(actorDb, 'boards', 'board_1', 'tasks', bigTaskId), {
+        id: bigTaskId,
+        boardId: 'board_1',
+        columnId: 'col_1',
+        ownerId: CREATOR.uid,
+        createdBy: actor.uid,
+        assigneeId: CREATOR.uid,
+        reviewerId: '',
+        title: 'Big new task',
+        description: 'Many links, milestones and tags',
+        priority: 'medium',
+        position: 9000,
+        tags: ['a', 'b', 'c', 'd', 'e'],
+        dueDate: '2026-12-31',
+        completed: false,
+        placedOnColumnAt: '2026-12-09',
+        completedAt: '',
+        links: bigLinks,
+        milestones: bigMilestones,
+        notificationsEnabled: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+  }
+
   await testEnv.cleanup();
 }
 
