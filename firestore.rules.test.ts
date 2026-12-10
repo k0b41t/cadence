@@ -1050,6 +1050,145 @@ async function runTests() {
     updateDoc(doc(dbContrib, 'users', CREATOR.uid), { effect: 'matte', updatedAt: serverTimestamp() })
   );
 
+  // Checklist assignees and the notifications inbox (rules r14).
+  // A whitelisted student who is not on board_1 (OUTSIDER joined it earlier in this file).
+  const LONER = { uid: 'loner_l', email: 'loner@example.com' };
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'whitelist', LONER.email), {
+      email: LONER.email,
+      label: 'Test Cohort',
+      active: true,
+      canCreateBoards: false,
+      addedBy: ADMIN.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  });
+  const dbLoner = testEnv.authenticatedContext(LONER.uid, { email: LONER.email, email_verified: true }).firestore();
+  const subPath = (id: string) => ['boards', 'board_1', 'tasks', 'task_1', 'subtasks', id] as const;
+  const newSub = (id: string, by: string, assigneeId?: string) => ({
+    id,
+    boardId: 'board_1',
+    taskId: 'task_1',
+    ownerId: CREATOR.uid,
+    createdBy: by,
+    title: 'Sign the permission slip',
+    ...(assigneeId === undefined ? {} : { assigneeId }),
+    completed: false,
+    position: 1000,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  // Old-style items (no assigneeId) still work for contributors.
+  await assertSucceeds(setDoc(doc(dbContrib, ...subPath('sub_plain')), newSub('sub_plain', MEMBER_CONTRIB.uid)));
+  await assertSucceeds(
+    updateDoc(doc(dbContrib, ...subPath('sub_plain')), { completed: true, updatedAt: serverTimestamp() })
+  );
+  await assertFails(
+    updateDoc(doc(dbViewer, ...subPath('sub_plain')), { completed: false, updatedAt: serverTimestamp() })
+  );
+  // Only people who can assign may create assigned items.
+  await assertFails(
+    setDoc(doc(dbContrib, ...subPath('sub_c1')), newSub('sub_c1', MEMBER_CONTRIB.uid, MEMBER_VIEWER.uid))
+  );
+  await assertSucceeds(
+    setDoc(doc(dbContrib, ...subPath('sub_c2')), newSub('sub_c2', MEMBER_CONTRIB.uid, ''))
+  );
+  await assertSucceeds(
+    setDoc(doc(dbManager, ...subPath('sub_v')), newSub('sub_v', MEMBER_MANAGER.uid, MEMBER_VIEWER.uid))
+  );
+  await assertSucceeds(
+    setDoc(doc(dbCreator, ...subPath('sub_c')), newSub('sub_c', CREATOR.uid, MEMBER_CONTRIB.uid))
+  );
+  // The assignee must belong to the board.
+  await assertFails(
+    setDoc(doc(dbManager, ...subPath('sub_x')), newSub('sub_x', MEMBER_MANAGER.uid, LONER.uid))
+  );
+  // Ticking an assigned item: the assignee (even a viewer) or a manager, not other teammates.
+  const tick = (db: any, id: string, completed: boolean) =>
+    updateDoc(doc(db, ...subPath(id)), { completed, updatedAt: serverTimestamp() });
+  await assertFails(tick(dbContrib, 'sub_v', true));
+  await assertSucceeds(tick(dbViewer, 'sub_v', true));
+  await assertSucceeds(tick(dbManager, 'sub_v', false));
+  await assertSucceeds(tick(dbCreator, 'sub_v', true));
+  await assertFails(tick(dbViewer, 'sub_c', true));
+  await assertSucceeds(tick(dbContrib, 'sub_c', true));
+  // The task's assignee (collecting the slips) and reviewer (counting them) can tick members' items.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'boards', 'board_1', 'tasks', 'task_slips'), {
+      id: 'task_slips', boardId: 'board_1', columnId: 'col_1', ownerId: CREATOR.uid, createdBy: CREATOR.uid,
+      assigneeId: MEMBER_CONTRIB.uid, reviewerId: '', title: 'Permission slips', description: '',
+      priority: 'medium', position: 5000, tags: [], dueDate: '', completed: false,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(ctx.firestore(), 'boards', 'board_1', 'tasks', 'task_slips', 'subtasks', 'slip_v'), {
+      ...newSub('slip_v', CREATOR.uid, MEMBER_VIEWER.uid), taskId: 'task_slips',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+  });
+  const slip = (db: any, completed: boolean) =>
+    updateDoc(doc(db, 'boards', 'board_1', 'tasks', 'task_slips', 'subtasks', 'slip_v'), { completed, updatedAt: serverTimestamp() });
+  const setSlipTask = (assigneeId: string, reviewerId: string) =>
+    testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'boards', 'board_1', 'tasks', 'task_slips'), { assigneeId, reviewerId });
+    });
+  await assertSucceeds(slip(dbContrib, true)); // task assignee
+  await setSlipTask('', MEMBER_CONTRIB.uid);
+  await assertSucceeds(slip(dbContrib, false)); // task reviewer
+  await setSlipTask('', LONER.uid);
+  await assertFails(slip(dbContrib, true)); // plain teammate
+  await assertFails(slip(dbLoner, true)); // reviewer who is not on the board
+
+  // The assignee cannot sneak other changes in with the tick.
+  await assertFails(
+    updateDoc(doc(dbViewer, ...subPath('sub_v')), { completed: false, title: 'Renamed', updatedAt: serverTimestamp() })
+  );
+  // Reassigning needs the assign right.
+  const reassign = (db: any, id: string, assigneeId: string) =>
+    updateDoc(doc(db, ...subPath(id)), { assigneeId, updatedAt: serverTimestamp() });
+  await assertFails(reassign(dbContrib, 'sub_v', MEMBER_CONTRIB.uid));
+  await assertFails(reassign(dbViewer, 'sub_v', ''));
+  await assertFails(reassign(dbManager, 'sub_v', LONER.uid));
+  await assertSucceeds(reassign(dbManager, 'sub_plain', MEMBER_VIEWER.uid));
+  await assertSucceeds(reassign(dbManager, 'sub_plain', ''));
+
+  // Notifications inbox.
+  const notice = (to: string, from: string, id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    userId: to,
+    kind: 'checklist_assigned',
+    boardId: 'board_1',
+    taskId: 'task_1',
+    taskTitle: 'Existing Task',
+    itemTitle: 'Sign the permission slip',
+    actorId: from,
+    actorName: 'Someone',
+    createdAt: serverTimestamp(),
+    ...extra,
+  });
+  const inbox = (db: any, to: string, id: string) => doc(db, 'users', to, 'notifications', id);
+  // A teammate on the board may tell the assignee about their item.
+  await assertSucceeds(setDoc(inbox(dbManager, MEMBER_VIEWER.uid, 'sub_v'), notice(MEMBER_VIEWER.uid, MEMBER_MANAGER.uid, 'sub_v')));
+  // Only once per item (no overwrites), and only to the item's real assignee.
+  await assertFails(setDoc(inbox(dbManager, MEMBER_VIEWER.uid, 'sub_v'), notice(MEMBER_VIEWER.uid, MEMBER_MANAGER.uid, 'sub_v')));
+  await assertFails(setDoc(inbox(dbManager, MEMBER_CONTRIB.uid, 'sub_v'), notice(MEMBER_CONTRIB.uid, MEMBER_MANAGER.uid, 'sub_v')));
+  await assertFails(setDoc(inbox(dbManager, MEMBER_VIEWER.uid, 'sub_plain'), notice(MEMBER_VIEWER.uid, MEMBER_MANAGER.uid, 'sub_plain')));
+  await assertFails(setDoc(inbox(dbManager, MEMBER_VIEWER.uid, 'sub_nope'), notice(MEMBER_VIEWER.uid, MEMBER_MANAGER.uid, 'sub_nope')));
+  // Outsiders, spoofed senders, extra fields and notes to yourself are refused.
+  await assertFails(setDoc(inbox(dbLoner, MEMBER_CONTRIB.uid, 'sub_c'), notice(MEMBER_CONTRIB.uid, LONER.uid, 'sub_c')));
+  await assertFails(setDoc(inbox(dbCreator, MEMBER_CONTRIB.uid, 'sub_c'), notice(MEMBER_CONTRIB.uid, MEMBER_MANAGER.uid, 'sub_c')));
+  await assertFails(setDoc(inbox(dbCreator, MEMBER_CONTRIB.uid, 'sub_c'), notice(MEMBER_CONTRIB.uid, CREATOR.uid, 'sub_c', { link: 'https://evil.example' })));
+  await assertFails(setDoc(inbox(dbContrib, MEMBER_CONTRIB.uid, 'sub_c'), notice(MEMBER_CONTRIB.uid, MEMBER_CONTRIB.uid, 'sub_c')));
+  await assertSucceeds(setDoc(inbox(dbCreator, MEMBER_CONTRIB.uid, 'sub_c'), notice(MEMBER_CONTRIB.uid, CREATOR.uid, 'sub_c')));
+  // Only the recipient reads or deletes; nobody edits.
+  await assertSucceeds(getDoc(inbox(dbViewer, MEMBER_VIEWER.uid, 'sub_v')));
+  await assertSucceeds(getDocs(collection(dbViewer, 'users', MEMBER_VIEWER.uid, 'notifications')));
+  await assertFails(getDoc(inbox(dbManager, MEMBER_VIEWER.uid, 'sub_v')));
+  await assertFails(getDocs(collection(dbContrib, 'users', MEMBER_VIEWER.uid, 'notifications')));
+  await assertFails(updateDoc(inbox(dbViewer, MEMBER_VIEWER.uid, 'sub_v'), { itemTitle: 'Changed' }));
+  await assertFails(deleteDoc(inbox(dbManager, MEMBER_VIEWER.uid, 'sub_v')));
+  await assertSucceeds(deleteDoc(inbox(dbViewer, MEMBER_VIEWER.uid, 'sub_v')));
+
   await testEnv.cleanup();
 }
 

@@ -55,6 +55,7 @@ import {
   type TaskLink,
   type TaskLinkKind,
   type TaskMessage,
+  type UserNotification,
   type TaskMilestone,
   type ThemeMode,
   type UserProfile,
@@ -2604,11 +2605,13 @@ export async function createSubtask(
   board: Board,
   taskId: string,
   title: string,
-  position: number
+  position: number,
+  assigneeId = ''
 ): Promise<string> {
   assertValidId(actorUid, 'userId');
   assertValidId(board.id, 'boardId');
   assertValidId(taskId, 'taskId');
+  if (assigneeId) assertValidId(assigneeId, 'assigneeId');
 
   const cleanTitle = sanitizeText(title, LIMITS.SUBTASK_TITLE_MAX);
   if (!cleanTitle) throw new Error('Subtask title cannot be empty.');
@@ -2623,6 +2626,7 @@ export async function createSubtask(
       ownerId: board.ownerId,
       createdBy: actorUid,
       title: cleanTitle,
+      ...(assigneeId ? { assigneeId } : {}),
       completed: false,
       position: clampPosition(position),
       createdAt: serverTimestamp(),
@@ -2632,6 +2636,94 @@ export async function createSubtask(
     handleFirestoreError(error, OperationType.CREATE, path);
   }
   return subtaskId;
+}
+
+export async function setSubtaskAssignee(
+  boardId: string,
+  taskId: string,
+  subtaskId: string,
+  assigneeId: string
+): Promise<void> {
+  assertValidId(boardId, 'boardId');
+  assertValidId(taskId, 'taskId');
+  assertValidId(subtaskId, 'subtaskId');
+  if (assigneeId) assertValidId(assigneeId, 'assigneeId');
+
+  const path = `boards/${boardId}/tasks/${taskId}/subtasks/${subtaskId}`;
+  try {
+    await updateDoc(doc(db, 'boards', boardId, 'tasks', taskId, 'subtasks', subtaskId), {
+      assigneeId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Drops a note in the assignee's inbox saying a checklist item is theirs. Best effort: the
+ * rules allow one note per item (its id is the item's id), so a repeat or a failure is
+ * ignored rather than shown as an error.
+ */
+export async function notifyChecklistAssignee(input: {
+  actorUid: string;
+  actorName: string;
+  boardId: string;
+  taskId: string;
+  taskTitle: string;
+  subtaskId: string;
+  itemTitle: string;
+  assigneeId: string;
+}): Promise<void> {
+  const { actorUid, assigneeId, subtaskId } = input;
+  if (!assigneeId || assigneeId === actorUid) return;
+  try {
+    assertValidId(assigneeId, 'userId');
+    assertValidId(subtaskId, 'subtaskId');
+    const note: Omit<UserNotification, 'createdAt'> & { createdAt: ReturnType<typeof serverTimestamp> } = {
+      id: subtaskId,
+      userId: assigneeId,
+      kind: 'checklist_assigned',
+      boardId: input.boardId,
+      taskId: input.taskId,
+      taskTitle: sanitizeText(input.taskTitle, LIMITS.TASK_TITLE_MAX),
+      itemTitle: sanitizeText(input.itemTitle, LIMITS.SUBTASK_TITLE_MAX),
+      actorId: actorUid,
+      actorName: sanitizeText(input.actorName || 'A teammate', LIMITS.USER_DISPLAY_NAME_MAX),
+      createdAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'users', assigneeId, 'notifications', subtaskId), note);
+  } catch (error) {
+    console.warn('Checklist notification not sent', error);
+  }
+}
+
+/** Live list of my inbox notes, newest first. */
+export function subscribeMyNotifications(
+  uid: string,
+  onData: (items: UserNotification[]) => void
+): Unsubscribe {
+  const path = `users/${uid}/notifications`;
+  return onSnapshot(
+    query(collection(db, 'users', uid, 'notifications'), orderBy('createdAt', 'desc'), limit(50)),
+    (snapshot) => onData(snapshot.docs.map((d) => d.data() as UserNotification)),
+    (error) => {
+      // A missing inbox is not worth an error screen; show nothing instead.
+      console.warn(`Could not load ${path}`, error);
+      onData([]);
+    }
+  );
+}
+
+export async function deleteMyNotification(uid: string, notificationId: string): Promise<void> {
+  assertValidId(uid, 'userId');
+  assertValidId(notificationId, 'notificationId');
+  const path = `users/${uid}/notifications/${notificationId}`;
+  try {
+    await deleteDoc(doc(db, 'users', uid, 'notifications', notificationId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 export async function toggleSubtaskCompleted(

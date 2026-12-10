@@ -50,6 +50,7 @@ import { Sidebar } from './components/Sidebar';
 import { SignInView } from './components/SignInView';
 import { buildTaskNotifications } from './lib/notifications';
 import { getMentionsSeenAt, mentionsOf } from './lib/mentions';
+import { canTickSubtask } from './lib/checklist';
 import { buildBlockedAlerts, getBlockedSeenAt } from './lib/blocked';
 import { BlockedStrip } from './components/BlockedStrip';
 import {
@@ -104,6 +105,8 @@ import {
   subscribeMyBoardRoles,
   setBoardPrereqGate,
   subscribeBoardSubtasks,
+  subscribeMyNotifications,
+  deleteMyNotification,
   subscribeColumns,
   subscribeMyWhitelistEntry,
   subscribeTasks,
@@ -130,6 +133,7 @@ import {
   type PendingBoardJoinTarget,
   type Priority,
   type Subtask,
+  type UserNotification,
   type Task,
   type Sprint,
   type TaskMessage,
@@ -279,6 +283,7 @@ function WorkspaceApp() {
   const [boardMessages, setBoardMessages] = useState<TaskMessage[]>([]);
   const [subtasksByTask, setSubtasksByTask] = useState<Record<string, Subtask[]>>({});
   const [allMessages, setAllMessages] = useState<TaskMessage[]>([]);
+  const [checklistNotes, setChecklistNotes] = useState<UserNotification[]>([]);
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [boardBackgrounds, setBoardBackgrounds] = useState<BoardBackground[]>([]);
 
@@ -707,6 +712,15 @@ function WorkspaceApp() {
     return () => unsubWhitelist();
   }, [user, workspaceReady, isAdmin]);
 
+  // My inbox (checklist items teammates assigned to me). One small listener per user.
+  useEffect(() => {
+    if (!user || !workspaceReady) {
+      setChecklistNotes([]);
+      return;
+    }
+    return subscribeMyNotifications(user.uid, setChecklistNotes);
+  }, [user, workspaceReady]);
+
   // Subscribe to all task chats & tasks across accessible boards for top-bar hubs
   useEffect(() => {
     if (!user || !workspaceReady) {
@@ -1007,9 +1021,11 @@ function WorkspaceApp() {
   const unseenMentionsCount = useMemo(() => {
     if (!user || notificationsOpen) return 0;
     const seenAt = getMentionsSeenAt(user.uid);
-    return mentionsOf(allMessages, user.uid).filter((m) => (m.createdAt?.toMillis?.() ?? Date.now()) > seenAt)
-      .length;
-  }, [allMessages, user, notificationsOpen]);
+    return (
+      mentionsOf(allMessages, user.uid).filter((m) => (m.createdAt?.toMillis?.() ?? Date.now()) > seenAt).length +
+      checklistNotes.filter((n) => (n.createdAt?.toMillis?.() ?? Date.now()) > seenAt).length
+    );
+  }, [allMessages, checklistNotes, user, notificationsOpen]);
 
   const safeBoardBackgroundUrl = useMemo(
     () => resolveSafeBoardBackgroundUrl(activeBoard?.backgroundImageUrl),
@@ -1266,12 +1282,13 @@ function WorkspaceApp() {
     subtask: Subtask,
     currentSubtasksOverride?: Subtask[]
   ) => {
-    if (!activeBoard || !effectivePermissions.canEditTasks) return;
+    if (!activeBoard || !user || !canTickSubtask(subtask, task, user.uid, effectivePermissions)) return;
     const boardId = activeBoard.id;
     const nextCompleted = !subtask.completed;
     await toggleSubtaskCompleted(boardId, task.id, subtask.id, nextCompleted);
 
-    if (!nextCompleted) return;
+    // Assignees without edit rights may tick their own item, but not move the card.
+    if (!nextCompleted || !effectivePermissions.canEditTasks) return;
 
     const taskSubtasks = currentSubtasksOverride ?? subtasksByTask[task.id] ?? [];
     if (taskSubtasks.length === 0) return;
@@ -2116,6 +2133,7 @@ function WorkspaceApp() {
                       toggleTaskCompleted(activeBoard.id, task.id, !task.completed, task.title)
                     }
                     onToggleSubtask={(task, sub) => void handleToggleSubtask(task, sub)}
+                    canToggleSubtask={(task, sub) => !!user && canTickSubtask(sub, task, user.uid, effectivePermissions)}
                     onQuickCreateTask={handleQuickCreateTask}
                     onOpenColumnSettings={(column) => setEditingColumnId(column.id)}
                   />
@@ -2233,6 +2251,8 @@ function WorkspaceApp() {
           activeBoardCanEdit={effectivePermissions.canEditTasks}
           allTasks={allTasks}
           allMessages={allMessages}
+          checklistNotes={checklistNotes}
+          onDismissNote={(id) => void deleteMyNotification(user.uid, id).catch(() => undefined)}
           blockedAlerts={blockedAlerts}
           unlockedItems={unlockedItems}
           initialTab={notificationsTab}

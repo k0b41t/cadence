@@ -40,6 +40,7 @@ interface KanbanColumnProps {
   onSelectTask: (task: Task) => void;
   onToggleTaskComplete: (task: Task) => void;
   onToggleSubtask?: (task: Task, subtask: Subtask) => void;
+  canToggleSubtask?: (task: Task, subtask: Subtask) => boolean;
   onQuickCreateTask: (columnId: string, title: string) => Promise<void>;
   onOpenColumnSettings: (column: Column) => void;
 }
@@ -111,6 +112,7 @@ export function KanbanColumn({
   onSelectTask,
   onToggleTaskComplete,
   onToggleSubtask,
+  canToggleSubtask,
   onQuickCreateTask,
   onOpenColumnSettings,
 }: KanbanColumnProps) {
@@ -385,6 +387,8 @@ export function KanbanColumn({
                     onClick={onSelectTask}
                     onToggleComplete={onToggleTaskComplete}
                     onToggleSubtask={onToggleSubtask}
+                    canToggleSubtask={canToggleSubtask}
+                    peopleNames={assigneeNames}
                     waiting={waitingByTask?.[task.id]}
                   />
                 </div>

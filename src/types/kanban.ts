@@ -610,10 +610,29 @@ export interface Subtask {
   ownerId: string;
   createdBy?: string;
   title: string;
+  /** Board member this checklist item belongs to ('' or missing = anyone). */
+  assigneeId?: string;
   completed: boolean;
   position: number;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
+}
+
+/**
+ * A note in someone's inbox (users/{uid}/notifications/{subtaskId}). Written by a teammate
+ * when a checklist item is assigned to that person; only the recipient can read or delete it.
+ */
+export interface UserNotification {
+  id: string;
+  userId: string;
+  kind: 'checklist_assigned';
+  boardId: string;
+  taskId: string;
+  taskTitle: string;
+  itemTitle: string;
+  actorId: string;
+  actorName: string;
+  createdAt: Timestamp | null;
 }
 
 export interface TaskMessage {
