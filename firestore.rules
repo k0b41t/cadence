@@ -1,5 +1,5 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-10-r13 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-10-r14 (deploy check marker; comment only, no effect on access)
 // Template: the admin-email and school-domain placeholders below are filled from .env.local
 // by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
@@ -800,10 +800,66 @@ service cloud.firestore {
         && data.ownerId is string && isValidId(data.ownerId)
         && (!('createdBy' in data) || isValidId(data.createdBy))
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!('assigneeId' in data) || isValidOptionalId(data.assigneeId))
         && data.completed is bool
         && data.position is number && data.position >= 0 && data.position <= 1000000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    // Checklist assignees (r14). Assigning a checklist item to someone needs the same right
+    // as assigning a task: board owner, admin, or a member who can assign (managers).
+    function canAssignOnBoard(boardId) {
+      let m = getMember(boardId, request.auth.uid);
+      return isAdmin() || isBoardOwner(boardId) || (m != null && memberCanAssign(m.data));
+    }
+
+    function isValidSubtaskAssignee(boardId, assigneeId) {
+      return assigneeId == ''
+        || (canAssignOnBoard(boardId) && isValidTaskPerson(boardId, getBoard(boardId).data.ownerId, assigneeId));
+    }
+
+    // Who may change a checklist item. An item assigned to someone can only be ticked by that
+    // person or by someone who can assign (owner, managers, admins), so nobody signs for a
+    // teammate. Unassigned items keep the old rule (anyone who can edit tasks).
+    function canUpdateSubtask(boardId, data, prev) {
+      let keys = data.diff(prev).affectedKeys();
+      let assignee = prev.get('assigneeId', '');
+      let active = isAdmin() || isBoardActive(boardId);
+      return active && (
+        (keys.hasOnly(['completed', 'updatedAt']) && (
+          (assignee == '' && (isAdmin() || canEditTasksOnBoard(boardId)))
+          || (assignee != '' && assignee == request.auth.uid && canAccessBoard(boardId))
+          || (assignee != '' && canAssignOnBoard(boardId))
+        ))
+        || ((keys.hasOnly(['title', 'updatedAt']) || keys.hasOnly(['position', 'updatedAt']))
+          && (isAdmin() || canEditTasksOnBoard(boardId)))
+        || (keys.hasOnly(['assigneeId', 'updatedAt']) && canAssignOnBoard(boardId)
+          && isValidSubtaskAssignee(boardId, data.assigneeId))
+      );
+    }
+
+    // A note in someone's inbox (users/{uid}/notifications/{subtaskId}) saying a checklist item
+    // was assigned to them. Its id is the item's id, so each item can notify its assignee once,
+    // and it is only accepted if that item really is assigned to the recipient on a board the
+    // sender can use. Only the recipient can read or delete it.
+    function isValidChecklistNotice(data, userId, notifId) {
+      let keys = data.keys();
+      return keys.hasAll(['id', 'userId', 'kind', 'boardId', 'taskId', 'taskTitle', 'itemTitle', 'actorId', 'actorName', 'createdAt'])
+        && keys.hasOnly(['id', 'userId', 'kind', 'boardId', 'taskId', 'taskTitle', 'itemTitle', 'actorId', 'actorName', 'createdAt'])
+        && data.id == notifId
+        && data.userId == userId
+        && userId != request.auth.uid
+        && data.kind == 'checklist_assigned'
+        && data.actorId == request.auth.uid
+        && data.boardId is string && isValidId(data.boardId)
+        && data.taskId is string && isValidId(data.taskId)
+        && data.taskTitle is string && data.taskTitle.size() <= 140
+        && data.itemTitle is string && data.itemTitle.size() <= 140
+        && data.actorName is string && data.actorName.size() <= 80
+        && data.createdAt == request.time
+        && get(/databases/$(database)/documents/boards/$(data.boardId)/tasks/$(data.taskId)/subtasks/$(notifId)).data.get('assigneeId', '') == userId
+        && (isAdmin() || (isBoardActive(data.boardId) && canAccessBoard(data.boardId)));
     }
 
     function isValidTaskMessage(data, boardId, messageId) {
@@ -1137,6 +1193,17 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
 
         allow delete: if isVerifiedUser() && isValidId(userId) && docId == 'info' && isOwner(userId);
+      }
+
+      // Inbox for checklist assignments (r14). See isValidChecklistNotice.
+      match /notifications/{notifId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+        allow create: if isAllowedWorkspaceUser()
+          && isValidId(userId)
+          && isValidId(notifId)
+          && isValidChecklistNotice(incoming(), userId, notifId);
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
       }
 
       match /boardRefs/{boardId} {
@@ -1483,8 +1550,9 @@ service cloud.firestore {
             && isValidId(taskId)
             && isValidId(subtaskId)
             && incoming().keys().hasAll(['id', 'boardId', 'taskId', 'ownerId', 'createdBy', 'title', 'completed', 'position', 'createdAt', 'updatedAt'])
-            && incoming().keys().hasOnly(['id', 'boardId', 'taskId', 'ownerId', 'createdBy', 'title', 'completed', 'position', 'createdAt', 'updatedAt'])
+            && incoming().keys().hasOnly(['id', 'boardId', 'taskId', 'ownerId', 'createdBy', 'title', 'assigneeId', 'completed', 'position', 'createdAt', 'updatedAt'])
             && isValidSubtask(incoming(), boardId, taskId, subtaskId)
+            && isValidSubtaskAssignee(boardId, incoming().get('assigneeId', ''))
             && incoming().createdBy == request.auth.uid
             && incoming().createdAt == request.time
             && incoming().updatedAt == request.time
@@ -1505,12 +1573,7 @@ service cloud.firestore {
             && (!('createdBy' in existing()) || incoming().createdBy == existing().createdBy)
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
-            && (isAdmin() || (isBoardActive(boardId) && canEditTasksOnBoard(boardId)))
-            && (
-              incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']) ||
-              incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']) ||
-              incoming().diff(existing()).affectedKeys().hasOnly(['position', 'updatedAt'])
-            );
+            && canUpdateSubtask(boardId, incoming(), existing());
 
           allow delete: if isAllowedWorkspaceUser()
             && isValidId(boardId)
