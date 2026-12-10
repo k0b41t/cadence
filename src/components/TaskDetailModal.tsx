@@ -16,10 +16,13 @@ import {
   Send,
   ShieldCheck,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
   createSubtask,
+  notifyChecklistAssignee,
+  setSubtaskAssignee,
   deleteSubtask,
   deleteTask,
   deleteTaskMessage,
@@ -55,6 +58,7 @@ import {
 import { BlockedPanel } from './BlockedPanel';
 import { PrerequisitesPanel } from './PrerequisitesPanel';
 import { checkPrereqGate } from '../lib/prerequisites';
+import { canTickSubtask, perMemberTitle } from '../lib/checklist';
 import { activeMentionQuery, extractMentionUids, insertMention, splitMentions, type MentionPerson } from '../lib/mentions';
 
 interface TaskDetailModalProps {
@@ -194,6 +198,9 @@ export function TaskDetailModal({
 
   const [subtasks, setSubtasks] = useState<Subtask[]>([]);
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
+  const [newSubtaskAssignee, setNewSubtaskAssignee] = useState('');
+  const [addingChecklist, setAddingChecklist] = useState(false);
+  const subtaskInputRef = useRef<HTMLInputElement>(null);
   const [newMessageText, setNewMessageText] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
   const [reviewerId, setReviewerId] = useState(task.reviewerId ?? '');
@@ -471,13 +478,110 @@ export function TaskDetailModal({
     }
   };
 
+  // Checklist people: everyone on the board. Assigning needs the assign right (as for tasks).
+  const checklistPeople = useMemo<MentionPerson[]>(
+    () =>
+      assigneeOptions
+        .map((opt) => ({ uid: opt.uid, name: (opt.shortName || opt.label).trim() }))
+        .filter((p) => p.name.length > 0),
+    [assigneeOptions]
+  );
+  const personName = (personUid: string) =>
+    checklistPeople.find((p) => p.uid === personUid)?.name ?? 'Former member';
+  // "One for each member" skips the board owner (usually the teacher).
+  const perMemberPeople = useMemo(
+    () => checklistPeople.filter((p) => p.uid !== board.ownerId),
+    [checklistPeople, board.ownerId]
+  );
+  const checklistMentionQuery = canAssignTasks ? activeMentionQuery(newSubtaskTitle) : null;
+  const checklistSuggestions = useMemo(() => {
+    if (checklistMentionQuery === null) return [];
+    const q = checklistMentionQuery.trim().toLowerCase();
+    return checklistPeople
+      .filter((p) => p.name.toLowerCase().startsWith(q) || (q && p.name.toLowerCase().includes(q)))
+      .slice(0, 6);
+  }, [checklistMentionQuery, checklistPeople]);
+
+  const pickChecklistPerson = (person: MentionPerson) => {
+    // "@An" becomes the assignee chip instead of staying in the item text.
+    setNewSubtaskTitle((prev) => prev.replace(/\s*@([\p{L}\p{N}_.' -]{0,30})$/u, ''));
+    setNewSubtaskAssignee(person.uid);
+    subtaskInputRef.current?.focus();
+  };
+
+  const tellAssignee = (subtaskId: string, itemTitle: string, assignee: string) =>
+    notifyChecklistAssignee({
+      actorUid: uid,
+      actorName: senderName,
+      boardId: board.id,
+      taskId: task.id,
+      taskTitle: title.trim() || task.title,
+      subtaskId,
+      itemTitle,
+      assigneeId: assignee,
+    });
+
   const handleAddSubtask = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = newSubtaskTitle.trim();
-    if (!clean || !canCreateTasks) return;
+    let clean = newSubtaskTitle.trim();
+    if (!clean || !canCreateTasks || addingChecklist) return;
+    let assignee = canAssignTasks ? newSubtaskAssignee : '';
+    // A fully typed "@Name" in the text also assigns the item.
+    if (canAssignTasks && !assignee) {
+      const [found] = extractMentionUids(clean, checklistPeople);
+      if (found) {
+        assignee = found;
+        const name = personName(found);
+        clean = clean.replace(new RegExp(`\\s*@${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'iu'), '').trim() || clean;
+      }
+    }
     const maxPos = subtasks.reduce((m, s) => Math.max(m, s.position), 0);
-    setNewSubtaskTitle('');
-    await createSubtask(uid, board, task.id, clean, maxPos + 1000);
+    setAddingChecklist(true);
+    setErrorMsg(null);
+    try {
+      const id = await createSubtask(uid, board, task.id, clean, maxPos + 1000, assignee);
+      setNewSubtaskTitle('');
+      setNewSubtaskAssignee('');
+      if (assignee) void tellAssignee(id, clean, assignee);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to add checklist item.');
+    } finally {
+      setAddingChecklist(false);
+    }
+  };
+
+  // One copy of the item per board member, each assigned to that member (e.g. permission slips).
+  const handleAddForEachMember = async () => {
+    const base = newSubtaskTitle.trim();
+    if (!base || !canAssignTasks || addingChecklist || perMemberPeople.length === 0) return;
+    let pos = subtasks.reduce((m, s) => Math.max(m, s.position), 0);
+    setAddingChecklist(true);
+    setErrorMsg(null);
+    try {
+      for (const person of perMemberPeople) {
+        pos += 1000;
+        const itemTitle = perMemberTitle(base, person.name);
+        const id = await createSubtask(uid, board, task.id, itemTitle, pos, person.uid);
+        void tellAssignee(id, itemTitle, person.uid);
+      }
+      setNewSubtaskTitle('');
+      setNewSubtaskAssignee('');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to add checklist items.');
+    } finally {
+      setAddingChecklist(false);
+    }
+  };
+
+  const handleReassignSubtask = async (sub: Subtask, nextAssignee: string) => {
+    if (!canAssignTasks || nextAssignee === (sub.assigneeId ?? '')) return;
+    setErrorMsg(null);
+    try {
+      await setSubtaskAssignee(board.id, task.id, sub.id, nextAssignee);
+      if (nextAssignee) void tellAssignee(sub.id, sub.title, nextAssignee);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to reassign checklist item.');
+    }
   };
 
   const handleDeleteTask = async () => {
@@ -1272,7 +1376,14 @@ export function TaskDetailModal({
                   >
                     <button
                       type="button"
-                      disabled={!canEditTasks}
+                      disabled={!canTickSubtask(sub, task, uid, { canEditTasks, canAssignTasks })}
+                      title={
+                        canTickSubtask(sub, task, uid, { canEditTasks, canAssignTasks })
+                          ? undefined
+                          : sub.assigneeId
+                            ? `Only ${personName(sub.assigneeId)}, the task's assignee or reviewer, or a manager can check this off`
+                            : undefined
+                      }
                       onClick={() => {
                         if (onToggleSubtask) {
                           void onToggleSubtask(task, sub, subtasks);
@@ -1299,6 +1410,42 @@ export function TaskDetailModal({
                         {sub.title}
                       </span>
                     </button>
+                    {canAssignTasks ? (
+                      <select
+                        aria-label={`Who this checklist item is for: ${sub.title}`}
+                        value={sub.assigneeId ?? ''}
+                        onChange={(e) => void handleReassignSubtask(sub, e.target.value)}
+                        className={`max-w-[8.5rem] shrink-0 px-1.5 py-0.5 text-[11px] rounded-md border bg-white dark:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-blue-600 ${
+                          sub.assigneeId
+                            ? sub.assigneeId === uid
+                              ? 'border-amber-300 text-amber-800 dark:border-amber-700 dark:text-amber-200'
+                              : 'border-slate-300 text-slate-700 dark:border-slate-700 dark:text-slate-300'
+                            : 'border-dashed border-slate-300 text-slate-400 dark:border-slate-700'
+                        }`}
+                      >
+                        <option value="">Anyone</option>
+                        {checklistPeople.map((p) => (
+                          <option key={p.uid} value={p.uid}>
+                            {p.uid === uid ? `${p.name} (you)` : p.name}
+                          </option>
+                        ))}
+                        {sub.assigneeId && !checklistPeople.some((p) => p.uid === sub.assigneeId) && (
+                          <option value={sub.assigneeId}>Former member</option>
+                        )}
+                      </select>
+                    ) : (
+                      sub.assigneeId && (
+                        <span
+                          className={`shrink-0 max-w-[8.5rem] truncate px-1.5 py-0.5 text-[11px] rounded-md ${
+                            sub.assigneeId === uid
+                              ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200 font-semibold'
+                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          {sub.assigneeId === uid ? 'You' : `@${personName(sub.assigneeId)}`}
+                        </span>
+                      )
+                    )}
                     {canDeleteTasks && (
                       <button
                         type="button"
@@ -1315,18 +1462,72 @@ export function TaskDetailModal({
             )}
 
             {canCreateTasks && (
-              <form onSubmit={handleAddSubtask} className="flex items-center gap-2">
+              <form onSubmit={handleAddSubtask} className="relative flex flex-wrap items-center gap-2">
+                {checklistSuggestions.length > 0 && (
+                  <ul
+                    role="listbox"
+                    aria-label="Assign this item to"
+                    className="absolute bottom-full left-0 mb-1 w-64 max-h-48 overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-10 py-1"
+                  >
+                    {checklistSuggestions.map((person) => (
+                      <li key={person.uid}>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            pickChecklistPerson(person);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          @{person.name}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <input
+                  ref={subtaskInputRef}
                   type="text"
                   maxLength={LIMITS.SUBTASK_TITLE_MAX}
                   value={newSubtaskTitle}
                   onChange={(e) => setNewSubtaskTitle(e.target.value)}
-                  placeholder="Add checklist item..."
-                  className="flex-1 px-3 py-1.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  onKeyDown={(e) => {
+                    if ((e.key === 'Tab' || e.key === 'Enter') && checklistSuggestions.length > 0) {
+                      e.preventDefault();
+                      pickChecklistPerson(checklistSuggestions[0]);
+                    }
+                  }}
+                  placeholder={canAssignTasks ? 'Add checklist item... type @ to assign it' : 'Add checklist item...'}
+                  className="flex-1 min-w-[10rem] px-3 py-1.5 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
+                {canAssignTasks && newSubtaskAssignee && (
+                  <span className="inline-flex items-center gap-1 shrink-0 px-2 py-1 text-[11px] rounded-md bg-blue-50 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200">
+                    For @{personName(newSubtaskAssignee)}
+                    <button
+                      type="button"
+                      aria-label="Clear who this item is for"
+                      onClick={() => setNewSubtaskAssignee('')}
+                      className="p-0.5 rounded hover:bg-blue-100 dark:hover:bg-blue-800"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                )}
+                {canAssignTasks && perMemberPeople.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleAddForEachMember()}
+                    disabled={!newSubtaskTitle.trim() || addingChecklist}
+                    title={`Adds this item once for each of the ${perMemberPeople.length} board members (not the board owner), each assigned to that person.`}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>One for each member</span>
+                  </button>
+                )}
                 <button
                   type="submit"
-                  disabled={!newSubtaskTitle.trim()}
+                  disabled={!newSubtaskTitle.trim() || addingChecklist}
                   className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
