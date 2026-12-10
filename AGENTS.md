@@ -186,17 +186,17 @@ background to another format is safe if the file name stays the same:
 `canonicalBundledPath()` in `src/lib/boardBackgrounds.ts` maps the stored
 `.png`/`.jpg` path to the new file, so no Firestore data needs to change.
 
-## Things the app enforces, not the rules
+## Things the app enforces, not (only) the rules
 
 There is no server, so some behavior lives only in the browser. Keep it in mind
 before "fixing" a missing rule:
 
 - Blocked-card notifications and escalation (24 weekday hours) are worked out
   from task fields whenever someone has the app open. Nothing is written.
-- The prerequisite gate column is strict in the app (drag, task edit, auto-move)
-  with a Board Manager / admin override. The rules only control who links
-  prerequisites and who sets the gate; checking every prerequisite on each move
-  would cost up to 10 extra reads per write. Loops are also prevented in the app.
+- Prerequisites: the rules enforce the gate (via `board.prereqGatedColumnIds`,
+  which the app keeps in sync with the columns), the 5-link cap, self links and
+  two-task loops. Longer loops are refused only in the app, because walking the
+  graph would need more than Firestore's 10 reads per request.
 
 ## Deploy
 

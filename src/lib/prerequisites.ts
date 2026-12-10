@@ -8,9 +8,11 @@ import { LIMITS } from '../types/kanban';
  * reverse view, worked out here. A prerequisite counts as done when it is marked
  * complete or sits in the board's last column. Links to deleted tasks are ignored.
  *
- * The board's gate column (board.prereqGateColumnId) is strict in the app: a task
- * with unfinished prerequisites cannot move into the gate column or any column
- * after it. Board Managers, the board creator and admins can override it.
+ * The board's gate column (board.prereqGateColumnId) is strict: a task with
+ * unfinished prerequisites cannot move into the gate column or any column after it.
+ * Board Managers, the board creator and admins can override it. The rules enforce
+ * it too, using board.prereqGatedColumnIds (see computeGatedColumnIds), and they
+ * refuse self links and two-task loops; longer loops are refused here.
  */
 
 export function sortedColumns(columns: Column[]): Column[] {
@@ -57,6 +59,24 @@ export function wouldCreateCycle(taskId: string, prereqId: string, taskById: Map
 
 export function canAddPrerequisite(task: Task): boolean {
   return (task.prerequisiteIds?.length ?? 0) < LIMITS.TASK_PREREQS_MAX;
+}
+
+/** The gate column and every column after it, in board order ([] = no gate). */
+export function computeGatedColumnIds(gateColumnId: string | undefined, columns: Column[]): string[] {
+  if (!gateColumnId) return [];
+  const ordered = sortedColumns(columns);
+  const idx = ordered.findIndex((c) => c.id === gateColumnId);
+  return idx === -1 ? [] : ordered.slice(idx).map((c) => c.id);
+}
+
+/** True when the board's stored gate list no longer matches its columns. */
+export function isGateListStale(board: Pick<Board, 'prereqGateColumnId' | 'prereqGatedColumnIds'>, columns: Column[]): boolean {
+  if (columns.length === 0) return false;
+  const gateId = board.prereqGateColumnId ?? '';
+  const expected = computeGatedColumnIds(gateId, columns);
+  const stored = board.prereqGatedColumnIds ?? [];
+  if (gateId && expected.length === 0) return true; // gate column was deleted
+  return expected.join(',') !== stored.join(',');
 }
 
 export function gateColumn(board: Pick<Board, 'prereqGateColumnId'>, columns: Column[]): Column | null {

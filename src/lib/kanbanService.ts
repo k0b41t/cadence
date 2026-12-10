@@ -2138,14 +2138,20 @@ export async function updateTaskPrerequisites(boardId: string, taskId: string, p
   }
 }
 
-/** Sets (or clears with '') the board's prerequisite gate column. Board Managers only (rules). */
-export async function setBoardPrereqGate(boardId: string, columnId: string): Promise<void> {
+/**
+ * Sets (or clears with '') the board's prerequisite gate column, together with the
+ * ordered list of gated columns the rules check. Board Managers only (rules).
+ */
+export async function setBoardPrereqGate(boardId: string, columnId: string, gatedColumnIds: string[]): Promise<void> {
   assertValidId(boardId, 'boardId');
   if (columnId) assertValidId(columnId, 'columnId');
+  const list = columnId ? gatedColumnIds.filter((id) => ID_REGEX.test(id)).slice(0, 50) : [];
+  if (columnId && list[0] !== columnId) throw new Error('The gate column must come first in the gated list.');
   const path = `boards/${boardId}`;
   try {
     await updateDoc(doc(db, 'boards', boardId), {
       prereqGateColumnId: columnId,
+      prereqGatedColumnIds: list,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

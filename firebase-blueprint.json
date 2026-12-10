@@ -373,6 +373,7 @@
           "type": "array",
           "description": "Up to 8 board-specific custom named roles with assigned utility permissions (including canAssignTasks)."
         },
+        "prereqGatedColumnIds": { "type": "array", "maxItems": 50, "items": { "type": "string" }, "description": "Gate column and every column after it, in order; used by the rules to enforce the gate." },
         "prereqGateColumnId": { "type": "string", "description": "Prerequisite gate column: tasks with unfinished prerequisites can't enter it or later columns. Empty = no gate." },
         "createdAt": {
           "type": "string",
@@ -979,7 +980,7 @@
         },
         "sprintId": { "type": "string", "description": "Sprint id this task is planned for, or empty string for backlog." },
         "storyPoints": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Story point estimate; 0 = not estimated." },
-        "prerequisiteIds": { "type": "array", "maxItems": 10, "items": { "type": "string" }, "description": "Tasks on the same board that must be done first (Blocked by)." },
+        "prerequisiteIds": { "type": "array", "maxItems": 5, "items": { "type": "string" }, "description": "Tasks on the same board that must be done first (Blocked by)." },
         "blocked": { "type": "boolean", "description": "True while the card is flagged as blocked." },
         "blockedReason": { "type": "string", "enum": ["", "teammate", "technical", "requirements", "other"] },
         "blockedNote": { "type": "string", "maxLength": 300 },
