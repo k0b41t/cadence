@@ -53,6 +53,7 @@ import {
   type TaskMilestone,
 } from '../types/kanban';
 import { BlockedPanel } from './BlockedPanel';
+import { PrerequisitesPanel } from './PrerequisitesPanel';
 import { activeMentionQuery, extractMentionUids, insertMention, splitMentions, type MentionPerson } from '../lib/mentions';
 
 interface TaskDetailModalProps {
@@ -71,6 +72,9 @@ interface TaskDetailModalProps {
   canDeleteTasks: boolean;
   canAssignTasks: boolean;
   roleLabel?: string;
+  /** Board Manager rights: link prerequisites and override the prerequisite gate. */
+  canManageColumns?: boolean;
+  onOpenTask?: (taskId: string) => void;
   initialFocusChat?: boolean;
   onToggleSubtask?: (task: Task, subtask: Subtask, currentSubtasks: Subtask[]) => Promise<void> | void;
   onClose: () => void;
@@ -155,6 +159,8 @@ export function TaskDetailModal({
   canDeleteTasks,
   canAssignTasks,
   roleLabel,
+  canManageColumns = false,
+  onOpenTask,
   initialFocusChat = false,
   onToggleSubtask,
   onClose,
@@ -722,6 +728,15 @@ export function TaskDetailModal({
               isAdmin ||
               (board.status === 'active' && (canEditTasks || canAssignTasks || (Boolean(task.assigneeId) && task.assigneeId === uid)))
             }
+          />
+
+          <PrerequisitesPanel
+            board={board}
+            task={task}
+            columns={columns}
+            boardTasks={allTasks}
+            canManage={isAdmin || (board.status === 'active' && canManageColumns)}
+            onOpenTask={onOpenTask}
           />
 
           <form id="task-edit-form" onSubmit={handleSave} className="space-y-5">

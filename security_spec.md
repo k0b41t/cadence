@@ -52,6 +52,7 @@ A non-admin task update must change keys from exactly one group (plus `updatedAt
 | assign | `assigneeId` | assign rights (manager role or `canAssignTasks`) |
 | reviewer | `reviewerId` (+ review reset fields) | assign rights |
 | planning | `sprintId`, `storyPoints` | `canEditTasks`; sprint must exist on the board, points are whole numbers 0-100 |
+| prereqs | `prerequisiteIds` | `canManageColumns` (Board Managers) or the board owner; see section 8 |
 | block | `blocked`, `blockedReason`, `blockedNote`, `blockedBy`, `blockedAt`, `blockerUserId`, `blockerTaskId`, `blockedMentions` | `canEditTasks`, assign rights, or being the task's assignee (see section 7) |
 
 Admins may change any mutable field in one write. New task fields should get their own group so the heaviest writes stay under the 1,000-expression limit (`npm run test:rules` measures the headroom).
@@ -76,4 +77,10 @@ Any editor, Board Manager, or the task's assignee (even with a viewer role) can 
 - **Cleared:** `blocked == false` and every other block field is empty (`blockedAt == null`, `blockedMentions == []`).
 
 The app records `blocked` (detail = reason key) and `unblocked` (detail = the one-line note on how it was solved) in the activity log; block stats are built from those entries. Notifications and escalation are worked out in the browser from the task fields, so they need no extra writes: Board Managers, the named blocker, the blocking task's assignee, and anyone @mentioned in the note see the card in Notifications. After 24 weekday hours (Saturday and Sunday do not count) the card is shown as escalated, Board Managers are alerted again and admins get a teacher alert.
+
+## 8. Prerequisites and the gate column (rules r10)
+
+Tasks may carry `prerequisiteIds`, the tasks that must be done first ("Blocked by"; the app shows the reverse as "Blocks"). Only Board Managers (`canManageColumns`), the board owner and admins can change it, through its own key group. The rules bound the list to 10 ids and stop a task from listing itself. Rules cannot walk the graph, so the app prevents longer loops, and links to deleted tasks are ignored.
+
+A board may carry `prereqGateColumnId` ('' = no gate, otherwise an existing column). Board Managers, the board owner and admins can set it on an active board, in a write that changes nothing else. The gate itself is enforced by the app, not the rules: a task with unfinished prerequisites cannot be moved into the gate column or any column after it, except by a Board Manager, the board owner or an admin, who can override it. Checking every prerequisite on each move would cost up to 10 extra reads per write, so the rules leave it to the app. A prerequisite counts as done when it is marked complete or sits in the board's last column.
 

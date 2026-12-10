@@ -79,6 +79,7 @@ export const LIMITS = {
   SPRINT_GOAL_MAX: 300,
   STORY_POINTS_MAX: 100,
   BLOCKED_NOTE_MAX: 300,
+  TASK_PREREQS_MAX: 10,
   BLOCKED_MENTIONS_MAX: 10,
   UNBLOCK_NOTE_MAX: 200,
   ACTIVITY_FEED_MAX: 150,
@@ -401,6 +402,11 @@ export interface Board {
   surfaceOpacityEnabled?: boolean;
   surfaceOpacity?: number;
   customRoles?: BoardCustomRole[];
+  /**
+   * Prerequisite gate: tasks with unfinished prerequisites can't move into this
+   * column or any column after it. '' or missing = no gate.
+   */
+  prereqGateColumnId?: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
@@ -541,6 +547,8 @@ export interface Task {
   sprintId?: string;
   /** Story point estimate; 0 or missing = not estimated. */
   storyPoints?: number;
+  /** Tasks that must be done before this one can pass the board's gate column ("Blocked by"). */
+  prerequisiteIds?: string[];
   /** Blocked flag: raised by the assignee or an editor when work hits a wall. */
   blocked?: boolean;
   blockedReason?: BlockedReason | '';

@@ -199,7 +199,12 @@ export function normalizeStoredTask(raw: unknown): Task {
   const blockedMentions = Array.isArray(task.blockedMentions)
     ? task.blockedMentions.filter((u): u is string => typeof u === 'string' && ID_REGEX.test(u))
     : undefined;
-  return { ...task, tags, links, milestones, blockedMentions };
+  const prerequisiteIds = Array.isArray(task.prerequisiteIds)
+    ? task.prerequisiteIds
+        .filter((id): id is string => typeof id === 'string' && ID_REGEX.test(id) && id !== task.id)
+        .slice(0, LIMITS.TASK_PREREQS_MAX)
+    : undefined;
+  return { ...task, tags, links, milestones, blockedMentions, prerequisiteIds };
 }
 
 function sanitizeTaskMilestones(milestones: TaskMilestone[] | undefined): TaskMilestone[] {
@@ -2109,6 +2114,43 @@ export async function fetchBlockHistory(boardId: string): Promise<ActivityEntry[
   return snap.docs
     .map((d) => d.data() as ActivityEntry)
     .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0));
+}
+
+// ---------------------------------------------------------------------------
+// Prerequisites ("blocked by" links) and the board's gate column
+// ---------------------------------------------------------------------------
+
+/** Replaces a task's prerequisite list. Board Managers only (rules). Loops are checked by the caller. */
+export async function updateTaskPrerequisites(boardId: string, taskId: string, prerequisiteIds: string[]): Promise<void> {
+  assertValidId(boardId, 'boardId');
+  assertValidId(taskId, 'taskId');
+  const clean = Array.from(new Set(prerequisiteIds))
+    .filter((id) => ID_REGEX.test(id) && id !== taskId)
+    .slice(0, LIMITS.TASK_PREREQS_MAX);
+  const path = `boards/${boardId}/tasks/${taskId}`;
+  try {
+    await updateDoc(doc(db, 'boards', boardId, 'tasks', taskId), {
+      prerequisiteIds: clean,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/** Sets (or clears with '') the board's prerequisite gate column. Board Managers only (rules). */
+export async function setBoardPrereqGate(boardId: string, columnId: string): Promise<void> {
+  assertValidId(boardId, 'boardId');
+  if (columnId) assertValidId(columnId, 'columnId');
+  const path = `boards/${boardId}`;
+  try {
+    await updateDoc(doc(db, 'boards', boardId), {
+      prereqGateColumnId: columnId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
 }
 
 // ---------------------------------------------------------------------------

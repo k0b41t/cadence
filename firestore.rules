@@ -1,5 +1,5 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-10-r9 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-10-r10 (deploy check marker; comment only, no effect on access)
 // Template: the admin-email and school-domain placeholders below are filled from .env.local
 // by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
@@ -238,6 +238,7 @@ service cloud.firestore {
     //   assign: assigneeId                                    (assign)
     //   reviewer: reviewerId (+ review reset fields)          (assign)
     //   planning: sprintId, storyPoints                       (canEditTasks)
+    //   prereqs: prerequisiteIds                              (canManageColumns: Board Managers)
     //   block:  blocked, blockedReason, blockedNote, blockedBy, blockedAt,
     //           blockerUserId, blockerTaskId, blockedMentions (canEditTasks, assign, or the assignee)
     // Admins may change any mutable field; all changed fields are validated.
@@ -294,6 +295,14 @@ service cloud.firestore {
           && data.blockedMentions == []);
     }
 
+    // "Blocked by" links. Rules cannot walk the graph, so the app prevents loops; the rules
+    // bound the list and stop a task from listing itself.
+    function isValidTaskPrereqs(data, prev) {
+      return data.prerequisiteIds is list
+        && data.prerequisiteIds.size() <= 10
+        && !data.prerequisiteIds.hasAny([prev.id]);
+    }
+
     // reviewedBy may only be cleared or set to the caller (or left as it was).
     function isValidTaskReviewChanges(data, keys) {
       return (!keys.hasAny(['reviewed']) || data.reviewed is bool)
@@ -330,7 +339,8 @@ service cloud.firestore {
             && isValidTaskPersonChange(boardId, prev, keys, data, 'assigneeId')
             && isValidTaskPersonChange(boardId, prev, keys, data, 'reviewerId')
             && (!keys.hasAny(['blocked', 'blockedReason', 'blockedNote', 'blockedBy', 'blockedAt', 'blockerUserId', 'blockerTaskId', 'blockedMentions'])
-              || isValidTaskBlock(data, prev, boardId)))
+              || isValidTaskBlock(data, prev, boardId))
+            && (!keys.hasAny(['prerequisiteIds']) || isValidTaskPrereqs(data, prev)))
           || canMemberOrOwnerUpdateTask(boardId, data, prev, keys)
         );
     }
@@ -364,6 +374,9 @@ service cloud.firestore {
             && isValidTaskPersonChange(boardId, prev, keys, data, 'reviewerId'))
           || (keys.hasOnly(['blocked', 'blockedReason', 'blockedNote', 'blockedBy', 'blockedAt', 'blockerUserId', 'blockerTaskId', 'blockedMentions', 'updatedAt'])
             && isValidTaskBlock(data, prev, boardId))
+          || (keys.hasOnly(['prerequisiteIds', 'updatedAt'])
+            && (isOwnerActor || (m != null && m.data.get('canManageColumns', false) == true))
+            && isValidTaskPrereqs(data, prev))
         );
     }
 
@@ -575,6 +588,7 @@ service cloud.firestore {
         && (!('surfaceOpacityEnabled' in data) || data.surfaceOpacityEnabled is bool)
         && (!('surfaceOpacity' in data) || (data.surfaceOpacity is number && data.surfaceOpacity >= 0 && data.surfaceOpacity <= 100))
         && (!('customRoles' in data) || isValidBoardCustomRoles(data.customRoles))
+        && (!('prereqGateColumnId' in data) || isValidOptionalId(data.prereqGateColumnId))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1162,6 +1176,14 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
+          // Prerequisite gate column: Board Managers (canManageColumns) pick one column per board.
+          (
+            existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['prereqGateColumnId', 'updatedAt'])
+            && (incoming().prereqGateColumnId == ''
+              || exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(incoming().prereqGateColumnId)))
+            && canManageColumnsOnBoard(boardId)
+          ) ||
           (
             existing().status != 'archived'
             && existing().ownerId == request.auth.uid

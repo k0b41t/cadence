@@ -2202,6 +2202,7 @@ function WorkspaceApp() {
 
       {selectedTask && activeBoard && (
         <TaskDetailModal
+          key={selectedTask.id}
           uid={user.uid}
           senderName={profile?.displayName || user.displayName || 'Team Member'}
           isAdmin={isAdmin}
@@ -2217,6 +2218,11 @@ function WorkspaceApp() {
           canDeleteTasks={effectivePermissions.canDeleteTasks}
           canAssignTasks={effectivePermissions.canAssignTasks}
           roleLabel={effectivePermissions.roleLabel}
+          canManageColumns={effectivePermissions.canManageColumns}
+          onOpenTask={(taskId) => {
+            setTaskModalFocusChat(false);
+            setSelectedTaskId(taskId);
+          }}
           initialFocusChat={taskModalFocusChat}
           onToggleSubtask={handleToggleSubtask}
           onClose={() => {

@@ -949,6 +949,24 @@ async function runTests() {
   await assertSucceeds(getDocs(query(collection(dbViewer, 'boards', 'board_1', 'activity'), where('action', 'in', ['blocked', 'unblocked']))));
   await assertFails(getDocs(query(collection(dbStranger, 'boards', 'board_1', 'activity'), where('action', 'in', ['blocked', 'unblocked']))));
 
+  // Prerequisites (rules r10): Board Managers link "blocked by" tasks and pick the gate column.
+  const prereqs = (ids: string[]) => ({ prerequisiteIds: ids, updatedAt: serverTimestamp() });
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_sprint'])));
+  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_sprint', 'task_x'])));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_sprint'])));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_1'])));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(Array.from({ length: 11 }, (_, k) => `t${k}`))));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), { ...prereqs([]), title: 'Mixed groups' }));
+  await assertFails(updateDoc(doc(dbAdmin, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_1'])));
+  await assertSucceeds(updateDoc(doc(dbAdmin, 'boards', 'board_1', 'tasks', 'task_1'), prereqs([])));
+  const gate = (col: string) => ({ prereqGateColumnId: col, updatedAt: serverTimestamp() });
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), gate('col_1')));
+  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1'), gate('')));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1'), gate('col_1')));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), gate('col_missing')));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...gate('col_1'), title: 'Renamed by manager' }));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_archived'), gate('')));
+
   await testEnv.cleanup();
 }
 

@@ -40,6 +40,7 @@ const cases: Record<string, (db: (u: any) => any) => Promise<any>> = {
   managerBigCreate: (db) => setDoc(doc(db(M), 'boards/board_1/tasks/big_m'), bigTask('big_m', M.uid)),
   managerBigCreateInSprint: (db) => setDoc(doc(db(M), 'boards/board_1/tasks/big_s'), { ...bigTask('big_s', M.uid), sprintId: 'spr_1', storyPoints: 8 }),
   contribBlock: (db) => updateDoc(doc(db(CO), 'boards/board_1/tasks/task_1'), { blocked: true, blockedReason: 'teammate', blockedNote: 'Waiting on @manager for keys', blockedBy: CO.uid, blockedAt: serverTimestamp(), blockerUserId: M.uid, blockerTaskId: 'task_2', blockedMentions: Array.from({ length: 10 }, (_, k) => `u${k}`), updatedAt: serverTimestamp() }),
+  managerPrereqs: (db) => updateDoc(doc(db(M), 'boards/board_1/tasks/task_1'), { prerequisiteIds: Array.from({ length: 10 }, (_, k) => `t${k}`), updatedAt: serverTimestamp() }),
   contribPlanning: (db) => updateDoc(doc(db(CO), 'boards/board_1/tasks/task_1'), { sprintId: 'spr_1', storyPoints: 5, updatedAt: serverTimestamp() }),
 };
 
