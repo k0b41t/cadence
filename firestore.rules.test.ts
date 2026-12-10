@@ -801,6 +801,18 @@ async function runTests() {
     );
   }
 
+  // Regression: deleting a task also deletes its chat, including other people's messages.
+  // A Board Manager (canDeleteTasks) must be able to do that; a viewer must not.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'boards', 'board_1', 'messages', 'msg_other'), {
+      id: 'msg_other', boardId: 'board_1', taskId: 'task_1', taskTitle: 'Task', ownerId: CREATOR.uid,
+      senderId: MEMBER_CONTRIB.uid, senderName: 'Contributor', text: 'hello',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+  });
+  await assertFails(deleteDoc(doc(dbViewer, 'boards', 'board_1', 'messages', 'msg_other')));
+  await assertSucceeds(deleteDoc(doc(dbManager, 'boards', 'board_1', 'messages', 'msg_other')));
+
   await testEnv.cleanup();
 }
 

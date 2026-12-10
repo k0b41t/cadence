@@ -1413,7 +1413,9 @@ service cloud.firestore {
         allow delete: if isAllowedWorkspaceUser()
           && isValidId(boardId)
           && isValidId(messageId)
-          && (isAdmin() || (isBoardActive(boardId) && (isBoardOwner(boardId) || existing().senderId == request.auth.uid)));
+          // Members who may delete tasks may also delete that task's chat (deleteTask removes
+          // a task's messages before the task itself); everyone else only their own messages.
+          && (isAdmin() || (isBoardActive(boardId) && (existing().senderId == request.auth.uid || canDeleteTasksOnBoard(boardId))));
       }
     }
   }
