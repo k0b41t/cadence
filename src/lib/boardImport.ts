@@ -122,7 +122,7 @@ function normalizeLinks(raw: unknown): TaskLink[] {
       const fallbackLabel = new URL(url).hostname.replace(/^www\./, '');
       const label = cleanStr(rec.label, LIMITS.TASK_LINK_LABEL_MAX) || fallbackLabel;
       const kind: TaskLinkKind =
-        rec.kind === 'repo' || rec.kind === 'file' || rec.kind === 'doc' || rec.kind === 'other'
+        rec.kind === 'pr' || rec.kind === 'repo' || rec.kind === 'file' || rec.kind === 'doc' || rec.kind === 'other'
           ? rec.kind
           : 'other';
       if (!cleaned.some((l) => l.url === url)) {

@@ -9,6 +9,7 @@ import {
   FileText,
   Flag,
   GitBranch,
+  GitPullRequest,
   Link2,
   MessageSquare,
   Plus,
@@ -933,7 +934,9 @@ export function TaskDetailModal({
                 <ul className="space-y-1.5">
                   {links.map((link) => {
                     const icon =
-                      link.kind === 'repo' ? (
+                      link.kind === 'pr' ? (
+                        <GitPullRequest className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
+                      ) : link.kind === 'repo' ? (
                         <GitBranch className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
                       ) : link.kind === 'file' ? (
                         <FileText className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
@@ -1030,6 +1033,7 @@ export function TaskDetailModal({
                     }}
                     className="sm:col-span-2 px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
+                    <option value="pr">Pull request</option>
                     <option value="repo">Repo</option>
                     <option value="file">File</option>
                     <option value="doc">Doc</option>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, BellOff, BookOpen, FileText, Flag, GitBranch, Link2, Plus, Trash2, X } from 'lucide-react';
+import { Bell, BellOff, BookOpen, FileText, Flag, GitBranch, GitPullRequest, Link2, Plus, Trash2, X } from 'lucide-react';
 import {
   createTask,
   generateId,
@@ -29,6 +29,7 @@ interface CreateTaskModalProps {
 }
 
 function LinkKindIcon({ kind }: { kind: TaskLinkKind }) {
+  if (kind === 'pr') return <GitPullRequest className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" />;
   if (kind === 'repo') return <GitBranch className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />;
   if (kind === 'file') return <FileText className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />;
   if (kind === 'doc') return <BookOpen className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />;
@@ -420,6 +421,7 @@ export function CreateTaskModal({
                   }}
                   className="sm:col-span-2 px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 >
+                  <option value="pr">Pull request</option>
                   <option value="repo">Repo</option>
                   <option value="file">File</option>
                   <option value="doc">Doc</option>

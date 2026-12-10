@@ -19,6 +19,7 @@ import {
 import type { ParsedImportedBoard } from './boardImport';
 import { isValidBoardBackgroundUrl, normalizeBoardBackgroundUrl } from './boardBackgrounds';
 import { isValidColumnColorValue, normalizeColumnColorValue } from './colorUtils';
+import { isPullRequestUrl, pullRequestLabel } from './pullRequests';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   ALLOWED_SELF_JOIN_DOMAIN,
@@ -100,6 +101,7 @@ export function normalizeTaskUrl(rawUrl: string): string {
 }
 
 export function inferLinkKind(url: string): TaskLinkKind {
+  if (isPullRequestUrl(url)) return 'pr';
   const lower = url.toLowerCase();
   if (
     lower.includes('github.com') ||
@@ -140,15 +142,17 @@ function sanitizeTaskLinks(links: TaskLink[] | undefined): TaskLink[] {
     const url = normalizeTaskUrl(item.url);
     const fallbackLabel = (() => {
       try {
-        return new URL(url).hostname.replace(/^www\./, '');
+        return pullRequestLabel(url) ?? new URL(url).hostname.replace(/^www\./, '');
       } catch {
         return 'External Link';
       }
     })();
     const label =
       sanitizeText(item.label || fallbackLabel, LIMITS.TASK_LINK_LABEL_MAX) || fallbackLabel;
-    const kind: TaskLinkKind =
-      item.kind === 'repo' || item.kind === 'file' || item.kind === 'doc' || item.kind === 'other'
+    // A pull request URL is always stored as a PR link, whatever was picked.
+    const kind: TaskLinkKind = isPullRequestUrl(url)
+      ? 'pr'
+      : item.kind === 'repo' || item.kind === 'file' || item.kind === 'doc' || item.kind === 'other'
         ? item.kind
         : inferLinkKind(url);
     if (!cleaned.some((existing) => existing.url === url)) {

@@ -81,7 +81,7 @@ export const LIMITS = {
   POSITION_MAX: 1000000,
 } as const;
 
-export type TaskLinkKind = 'repo' | 'file' | 'doc' | 'other';
+export type TaskLinkKind = 'pr' | 'repo' | 'file' | 'doc' | 'other';
 
 export interface TaskLink {
   label: string;
