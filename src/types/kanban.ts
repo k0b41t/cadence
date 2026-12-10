@@ -79,7 +79,7 @@ export const LIMITS = {
   SPRINT_GOAL_MAX: 300,
   STORY_POINTS_MAX: 100,
   BLOCKED_NOTE_MAX: 300,
-  TASK_PREREQS_MAX: 10,
+  TASK_PREREQS_MAX: 5,
   BLOCKED_MENTIONS_MAX: 10,
   UNBLOCK_NOTE_MAX: 200,
   ACTIVITY_FEED_MAX: 150,
@@ -407,6 +407,12 @@ export interface Board {
    * column or any column after it. '' or missing = no gate.
    */
   prereqGateColumnId?: string;
+  /**
+   * The gate column and every column after it, in board order (last entry = the
+   * board's last column). The rules use it to enforce the gate; the app keeps it in
+   * sync whenever a Board Manager has the board open.
+   */
+  prereqGatedColumnIds?: string[];
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }

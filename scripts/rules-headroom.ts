@@ -40,7 +40,8 @@ const cases: Record<string, (db: (u: any) => any) => Promise<any>> = {
   managerBigCreate: (db) => setDoc(doc(db(M), 'boards/board_1/tasks/big_m'), bigTask('big_m', M.uid)),
   managerBigCreateInSprint: (db) => setDoc(doc(db(M), 'boards/board_1/tasks/big_s'), { ...bigTask('big_s', M.uid), sprintId: 'spr_1', storyPoints: 8 }),
   contribBlock: (db) => updateDoc(doc(db(CO), 'boards/board_1/tasks/task_1'), { blocked: true, blockedReason: 'teammate', blockedNote: 'Waiting on @manager for keys', blockedBy: CO.uid, blockedAt: serverTimestamp(), blockerUserId: M.uid, blockerTaskId: 'task_2', blockedMentions: Array.from({ length: 10 }, (_, k) => `u${k}`), updatedAt: serverTimestamp() }),
-  managerPrereqs: (db) => updateDoc(doc(db(M), 'boards/board_1/tasks/task_1'), { prerequisiteIds: Array.from({ length: 10 }, (_, k) => `t${k}`), updatedAt: serverTimestamp() }),
+  managerPrereqs: (db) => updateDoc(doc(db(M), 'boards/board_1/tasks/task_1'), { prerequisiteIds: ['p0', 'p1', 'p2', 'p3', 'p4'], updatedAt: serverTimestamp() }),
+  contribGatedMove: (db) => updateDoc(doc(db(CO), 'boards/board_1/tasks/gated'), { columnId: 'col_2', position: 5000, placedOnColumnAt: '2026-12-10', updatedAt: serverTimestamp() }),
   contribPlanning: (db) => updateDoc(doc(db(CO), 'boards/board_1/tasks/task_1'), { sprintId: 'spr_1', storyPoints: 5, updatedAt: serverTimestamp() }),
 };
 
@@ -49,9 +50,12 @@ async function seed(env: any) {
   await env.withSecurityRulesDisabled(async (ctx: any) => {
     const db = ctx.firestore();
     const ts = serverTimestamp();
-    await setDoc(doc(db, 'boards/board_1'), { id: 'board_1', ownerId: C.uid, title: 'B', description: '', status: 'active', createdAt: ts, updatedAt: ts });
+    await setDoc(doc(db, 'boards/board_1'), { id: 'board_1', ownerId: C.uid, title: 'B', description: '', status: 'active', prereqGateColumnId: 'col_2', prereqGatedColumnIds: ['col_2'], createdAt: ts, updatedAt: ts });
     await setDoc(doc(db, 'boards/board_1/sprints/spr_1'), { id: 'spr_1', boardId: 'board_1', ownerId: C.uid, name: 'S1', goal: '', startDate: '', endDate: '', status: 'active', createdBy: C.uid, createdAt: ts, updatedAt: ts });
     await setDoc(doc(db, 'boards/board_1/columns/col_1'), { id: 'col_1', boardId: 'board_1', ownerId: C.uid, createdBy: C.uid, title: 'To Do', position: 1000, wipLimit: 0, createdAt: ts, updatedAt: ts });
+    for (const k of [0, 1, 2, 3, 4]) await setDoc(doc(db, `boards/board_1/tasks/p${k}`), { id: `p${k}`, boardId: 'board_1', columnId: 'col_1', ownerId: C.uid, createdBy: C.uid, assigneeId: '', title: `P${k}`, description: '', priority: 'medium', position: 3000 + k, tags: [], dueDate: '', completed: true, createdAt: ts, updatedAt: ts });
+    await setDoc(doc(db, 'boards/board_1/columns/col_2'), { id: 'col_2', boardId: 'board_1', ownerId: C.uid, createdBy: C.uid, title: 'Doing', position: 2000, wipLimit: 0, createdAt: ts, updatedAt: ts });
+    await setDoc(doc(db, 'boards/board_1/tasks/gated'), { id: 'gated', boardId: 'board_1', columnId: 'col_1', ownerId: C.uid, createdBy: C.uid, assigneeId: '', title: 'Gated', description: '', priority: 'medium', position: 4000, tags: [], dueDate: '', completed: false, prerequisiteIds: ['p0', 'p1', 'p2', 'p3', 'p4'], createdAt: ts, updatedAt: ts });
     await setDoc(doc(db, 'boards/board_1/tasks/task_2'), { id: 'task_2', boardId: 'board_1', columnId: 'col_1', ownerId: C.uid, createdBy: C.uid, assigneeId: '', title: 'T2', description: '', priority: 'medium', position: 2000, tags: [], dueDate: '', completed: false, createdAt: ts, updatedAt: ts });
     await setDoc(doc(db, 'boards/board_1/tasks/task_1'), { id: 'task_1', boardId: 'board_1', columnId: 'col_1', ownerId: C.uid, createdBy: C.uid, assigneeId: '', title: 'T', description: '', priority: 'medium', position: 1000, tags: [], dueDate: '', completed: false, createdAt: ts, updatedAt: ts });
     for (const [u, role, assign] of [[CO, 'contributor', false], [M, 'manager', true]] as const) {

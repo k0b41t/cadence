@@ -52,7 +52,14 @@ import { buildTaskNotifications } from './lib/notifications';
 import { getMentionsSeenAt, mentionsOf } from './lib/mentions';
 import { buildBlockedAlerts, getBlockedSeenAt } from './lib/blocked';
 import { BlockedStrip } from './components/BlockedStrip';
-import { buildUnlockedItems, checkPrereqGate, getSeenUnlockKeys, getWaitingState } from './lib/prerequisites';
+import {
+  buildUnlockedItems,
+  checkPrereqGate,
+  computeGatedColumnIds,
+  getSeenUnlockKeys,
+  getWaitingState,
+  isGateListStale,
+} from './lib/prerequisites';
 import { sprintProgress } from './lib/sprints';
 import { resolveSafeBoardBackgroundUrl } from './lib/boardBackgrounds';
 import { auth } from './lib/firebase';
@@ -88,6 +95,7 @@ import {
   subscribeBoardMessages,
   subscribeSprints,
   subscribeMyBoardRoles,
+  setBoardPrereqGate,
   subscribeBoardSubtasks,
   subscribeColumns,
   subscribeMyWhitelistEntry,
@@ -1123,6 +1131,23 @@ function WorkspaceApp() {
 
   const boardTaskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const canOverridePrereqGate = isAdmin || effectivePermissions.canManageColumns;
+  // Keep the board's gated-column list (used by the rules) in step with its columns.
+  // Runs for whoever may change it (Board Managers, the creator, admins).
+  const gateSyncKeyRef = useRef('');
+  useEffect(() => {
+    if (!activeBoard || activeBoard.status !== 'active' || !effectivePermissions.canManageColumns) return;
+    if (columns.length === 0 || columns.some((c) => c.boardId !== activeBoard.id)) return;
+    if (!isGateListStale(activeBoard, columns)) return;
+    const gated = computeGatedColumnIds(activeBoard.prereqGateColumnId, columns);
+    const gateId = gated.length > 0 ? activeBoard.prereqGateColumnId ?? '' : '';
+    const key = `${activeBoard.id}:${gateId}:${gated.join(',')}`;
+    if (gateSyncKeyRef.current === key) return;
+    gateSyncKeyRef.current = key;
+    setBoardPrereqGate(activeBoard.id, gateId, gated).catch((err) => {
+      console.warn('[cadence] Could not sync the prerequisite gate', err);
+    });
+  }, [activeBoard, columns, effectivePermissions.canManageColumns]);
+
   const waitingByTask = useMemo(() => {
     const map: Record<string, { count: number; blocked: number }> = {};
     for (const t of tasks) {

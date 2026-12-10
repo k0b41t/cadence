@@ -26,6 +26,7 @@ import {
   type Task,
 } from '../types/kanban';
 import { RgbPalettePicker } from './RgbPalettePicker';
+import { computeGatedColumnIds } from '../lib/prerequisites';
 
 interface ColumnSettingsModalProps {
   boardId: string;
@@ -143,7 +144,8 @@ export function ColumnSettingsModal({
         requireReviewBeforeMove,
       });
       if (isPrereqGate !== isGateNow) {
-        await setBoardPrereqGate(boardId, isPrereqGate ? column.id : '');
+        const gateId = isPrereqGate ? column.id : '';
+        await setBoardPrereqGate(boardId, gateId, computeGatedColumnIds(gateId, columns));
       }
       onClose();
     } finally {

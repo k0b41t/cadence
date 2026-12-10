@@ -949,23 +949,80 @@ async function runTests() {
   await assertSucceeds(getDocs(query(collection(dbViewer, 'boards', 'board_1', 'activity'), where('action', 'in', ['blocked', 'unblocked']))));
   await assertFails(getDocs(query(collection(dbStranger, 'boards', 'board_1', 'activity'), where('action', 'in', ['blocked', 'unblocked']))));
 
-  // Prerequisites (rules r10): Board Managers link "blocked by" tasks and pick the gate column.
+  // Prerequisites (rules r10/r11): Board Managers link "blocked by" tasks and pick the gate.
   const prereqs = (ids: string[]) => ({ prerequisiteIds: ids, updatedAt: serverTimestamp() });
-  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_sprint'])));
-  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_sprint', 'task_x'])));
-  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_sprint'])));
-  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_1'])));
-  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(Array.from({ length: 11 }, (_, k) => `t${k}`))));
-  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), { ...prereqs([]), title: 'Mixed groups' }));
-  await assertFails(updateDoc(doc(dbAdmin, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_1'])));
-  await assertSucceeds(updateDoc(doc(dbAdmin, 'boards', 'board_1', 'tasks', 'task_1'), prereqs([])));
-  const gate = (col: string) => ({ prereqGateColumnId: col, updatedAt: serverTimestamp() });
-  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), gate('col_1')));
-  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1'), gate('')));
-  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1'), gate('col_1')));
-  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), gate('col_missing')));
-  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...gate('col_1'), title: 'Renamed by manager' }));
-  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_archived'), gate('')));
+  const mkTask = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, boardId: 'board_1', columnId: 'col_1', ownerId: CREATOR.uid, createdBy: CREATOR.uid, assigneeId: '',
+    title: id, description: '', priority: 'medium', position: 9000, tags: [], dueDate: '', completed: false,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra,
+  });
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'boards', 'board_1', 'columns', 'col_2'), {
+      id: 'col_2', boardId: 'board_1', ownerId: CREATOR.uid, createdBy: CREATOR.uid, title: 'In Progress',
+      position: 2000, wipLimit: 0, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'boards', 'board_1', 'columns', 'col_3'), {
+      id: 'col_3', boardId: 'board_1', ownerId: CREATOR.uid, createdBy: CREATOR.uid, title: 'Done',
+      position: 3000, wipLimit: 0, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    for (const id of ['pre_a', 'pre_b', 'pre_c', 'pre_d', 'pre_e', 'pre_f']) await setDoc(doc(db, 'boards', 'board_1', 'tasks', id), mkTask(id));
+    await setDoc(doc(db, 'boards', 'board_1', 'tasks', 'pre_loop'), mkTask('pre_loop', { prerequisiteIds: ['dep_1'] }));
+    await setDoc(doc(db, 'boards', 'board_1', 'tasks', 'dep_1'), mkTask('dep_1', { assigneeId: MEMBER_CONTRIB.uid }));
+  });
+  const dep = (db: typeof dbManager) => doc(db, 'boards', 'board_1', 'tasks', 'dep_1');
+  await assertSucceeds(updateDoc(dep(dbManager), prereqs(['pre_a'])));
+  await assertSucceeds(updateDoc(dep(dbCreator), prereqs(['pre_a', 'pre_b', 'pre_c', 'pre_d', 'pre_e'])));
+  await assertFails(updateDoc(dep(dbCreator), prereqs(['pre_a', 'pre_b', 'pre_c', 'pre_d', 'pre_e', 'pre_f'])));
+  await assertFails(updateDoc(dep(dbContrib), prereqs(['pre_a'])));
+  await assertFails(updateDoc(dep(dbManager), prereqs(['dep_1'])));
+  await assertFails(updateDoc(dep(dbManager), prereqs(['task_missing'])));
+  // Two-task loop: pre_loop already waits on dep_1.
+  await assertFails(updateDoc(dep(dbManager), prereqs(['pre_a', 'pre_loop'])));
+  await assertFails(updateDoc(dep(dbAdmin), prereqs(['pre_loop'])));
+  await assertFails(updateDoc(dep(dbManager), { ...prereqs([]), title: 'Mixed groups' }));
+  await assertSucceeds(updateDoc(dep(dbAdmin), prereqs(['pre_a', 'pre_b', 'pre_c', 'pre_d', 'pre_e'])));
+
+  // Gate setting: gate id plus the ordered gated column list (gate first, last column last).
+  const gate = (col: string, list: string[]) => ({ prereqGateColumnId: col, prereqGatedColumnIds: list, updatedAt: serverTimestamp() });
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1'), gate('col_2', ['col_2', 'col_3'])));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), gate('col_missing', ['col_missing'])));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), gate('col_2', ['col_3'])));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), gate('', ['col_3'])));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...gate('col_2', ['col_2', 'col_3']), title: 'Renamed by manager' }));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_archived'), gate('', [])));
+  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1'), gate('', [])));
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), gate('col_2', ['col_2', 'col_3'])));
+
+  // Gate on moves: a contributor can't move dep_1 (5 prerequisites, none done) past the gate.
+  const move = (db: typeof dbManager, col: string) => updateDoc(dep(db), { columnId: col, position: 100, placedOnColumnAt: '2026-12-10', updatedAt: serverTimestamp() });
+  await assertFails(move(dbContrib, 'col_2'));
+  await assertFails(move(dbContrib, 'col_3'));
+  await assertSucceeds(updateDoc(dep(dbContrib), { position: 200, updatedAt: serverTimestamp() }));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await updateDoc(doc(db, 'boards', 'board_1', 'tasks', 'pre_a'), { completed: true });
+    await updateDoc(doc(db, 'boards', 'board_1', 'tasks', 'pre_b'), { completed: true });
+    await updateDoc(doc(db, 'boards', 'board_1', 'tasks', 'pre_c'), { columnId: 'col_3' });
+    await updateDoc(doc(db, 'boards', 'board_1', 'tasks', 'pre_d'), { completed: true });
+  });
+  await assertFails(move(dbContrib, 'col_2'));
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await deleteDoc(doc(ctx.firestore(), 'boards', 'board_1', 'tasks', 'pre_e'));
+  });
+  // All done (complete, in the last column, or deleted): the move is allowed (10 reads: at the limit).
+  await assertSucceeds(move(dbContrib, 'col_2'));
+  await assertSucceeds(move(dbContrib, 'col_1'));
+  // Managers, the owner and admins override the gate.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await updateDoc(doc(ctx.firestore(), 'boards', 'board_1', 'tasks', 'pre_a'), { completed: false });
+  });
+  await assertFails(move(dbContrib, 'col_2'));
+  await assertSucceeds(move(dbManager, 'col_2'));
+  await assertSucceeds(move(dbCreator, 'col_1'));
+  await assertSucceeds(move(dbAdmin, 'col_3'));
+  // Columns before the gate stay open.
+  await assertSucceeds(move(dbContrib, 'col_1'));
 
   await testEnv.cleanup();
 }

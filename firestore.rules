@@ -1,5 +1,5 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-10-r10 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-10-r11 (deploy check marker; comment only, no effect on access)
 // Template: the admin-email and school-domain placeholders below are filled from .env.local
 // by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
@@ -295,12 +295,48 @@ service cloud.firestore {
           && data.blockedMentions == []);
     }
 
-    // "Blocked by" links. Rules cannot walk the graph, so the app prevents loops; the rules
-    // bound the list and stop a task from listing itself.
-    function isValidTaskPrereqs(data, prev) {
-      return data.prerequisiteIds is list
-        && data.prerequisiteIds.size() <= 10
-        && !data.prerequisiteIds.hasAny([prev.id]);
+    // "Blocked by" links (at most 5). Rules cannot walk the whole graph, so they stop a task
+    // listing itself or waiting on a task that already waits on it (a two-task loop);
+    // longer loops are refused by the app. Every listed task must exist on the board.
+    // Five links + board, member, whitelist and admin reads stay within the 10-read limit.
+    function isNotMutualPrereq(boardId, id, taskId) {
+      let t = get(/databases/$(database)/documents/boards/$(boardId)/tasks/$(id));
+      return t != null && !(taskId in t.data.get('prerequisiteIds', []));
+    }
+
+    function isValidTaskPrereqs(data, prev, boardId) {
+      let ids = data.prerequisiteIds;
+      return ids is list
+        && ids.size() <= 5
+        && !ids.hasAny([prev.id])
+        && (ids.size() < 1 || isNotMutualPrereq(boardId, ids[0], prev.id))
+        && (ids.size() < 2 || isNotMutualPrereq(boardId, ids[1], prev.id))
+        && (ids.size() < 3 || isNotMutualPrereq(boardId, ids[2], prev.id))
+        && (ids.size() < 4 || isNotMutualPrereq(boardId, ids[3], prev.id))
+        && (ids.size() < 5 || isNotMutualPrereq(boardId, ids[4], prev.id));
+    }
+
+    // Prerequisite gate. board.prereqGatedColumnIds lists the gate column and every column
+    // after it, in order (the app keeps it in sync when columns change). A task that waits
+    // on prerequisites may enter one of those columns only when each prerequisite is done:
+    // marked complete, in the board's last column (the list's last entry), or deleted.
+    function isPrereqDone(boardId, id, lastColumnId) {
+      let t = get(/databases/$(database)/documents/boards/$(boardId)/tasks/$(id));
+      return t == null || t.data.completed == true || t.data.columnId == lastColumnId;
+    }
+
+    function isPrereqGateOk(board, boardId, data, prev, keys) {
+      let gated = board.data.get('prereqGatedColumnIds', []);
+      let ids = prev.get('prerequisiteIds', []);
+      return !keys.hasAny(['columnId'])
+        || ids.size() == 0
+        || !(data.columnId in gated)
+        || (ids.size() <= 5
+          && isPrereqDone(boardId, ids[0], gated[gated.size() - 1])
+          && (ids.size() < 2 || isPrereqDone(boardId, ids[1], gated[gated.size() - 1]))
+          && (ids.size() < 3 || isPrereqDone(boardId, ids[2], gated[gated.size() - 1]))
+          && (ids.size() < 4 || isPrereqDone(boardId, ids[3], gated[gated.size() - 1]))
+          && (ids.size() < 5 || isPrereqDone(boardId, ids[4], gated[gated.size() - 1])));
     }
 
     // reviewedBy may only be cleared or set to the caller (or left as it was).
@@ -340,7 +376,7 @@ service cloud.firestore {
             && isValidTaskPersonChange(boardId, prev, keys, data, 'reviewerId')
             && (!keys.hasAny(['blocked', 'blockedReason', 'blockedNote', 'blockedBy', 'blockedAt', 'blockerUserId', 'blockerTaskId', 'blockedMentions'])
               || isValidTaskBlock(data, prev, boardId))
-            && (!keys.hasAny(['prerequisiteIds']) || isValidTaskPrereqs(data, prev)))
+            && (!keys.hasAny(['prerequisiteIds']) || isValidTaskPrereqs(data, prev, boardId)))
           || canMemberOrOwnerUpdateTask(boardId, data, prev, keys)
         );
     }
@@ -352,13 +388,15 @@ service cloud.firestore {
       let canEdit = isOwnerActor || (m != null && m.data.get('canEditTasks', false) == true);
       let canAssign = isOwnerActor || (m != null && memberCanAssign(m.data));
       let isAssignee = m != null && prev.get('assigneeId', '') == request.auth.uid;
+      let canManage = isOwnerActor || (m != null && m.data.get('canManageColumns', false) == true);
       return board != null
         && board.data.status == 'active'
         && (canEdit || canAssign || isAssignee)
         && isWhitelistedEmail()
         && (
           (canEdit && keys.hasOnly(['columnId', 'position', 'placedOnColumnAt', 'updatedAt'])
-            && isValidTaskMoveChanges(data, keys, boardId))
+            && isValidTaskMoveChanges(data, keys, boardId)
+            && (canManage || isPrereqGateOk(board, boardId, data, prev, keys)))
           || (canEdit && keys.hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'completedAt', 'placedOnColumnAt', 'assigneeId', 'links', 'milestones', 'notificationsEnabled', 'updatedAt'])
             && (!personChanged(keys, 'assigneeId', data, prev) || canAssign)
             && isValidTaskEditChanges(data, keys)
@@ -375,8 +413,8 @@ service cloud.firestore {
           || (keys.hasOnly(['blocked', 'blockedReason', 'blockedNote', 'blockedBy', 'blockedAt', 'blockerUserId', 'blockerTaskId', 'blockedMentions', 'updatedAt'])
             && isValidTaskBlock(data, prev, boardId))
           || (keys.hasOnly(['prerequisiteIds', 'updatedAt'])
-            && (isOwnerActor || (m != null && m.data.get('canManageColumns', false) == true))
-            && isValidTaskPrereqs(data, prev))
+            && canManage
+            && isValidTaskPrereqs(data, prev, boardId))
         );
     }
 
@@ -589,6 +627,7 @@ service cloud.firestore {
         && (!('surfaceOpacity' in data) || (data.surfaceOpacity is number && data.surfaceOpacity >= 0 && data.surfaceOpacity <= 100))
         && (!('customRoles' in data) || isValidBoardCustomRoles(data.customRoles))
         && (!('prereqGateColumnId' in data) || isValidOptionalId(data.prereqGateColumnId))
+        && (!('prereqGatedColumnIds' in data) || (data.prereqGatedColumnIds is list && data.prereqGatedColumnIds.size() <= 50))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1179,9 +1218,11 @@ service cloud.firestore {
           // Prerequisite gate column: Board Managers (canManageColumns) pick one column per board.
           (
             existing().status == 'active'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['prereqGateColumnId', 'updatedAt'])
-            && (incoming().prereqGateColumnId == ''
-              || exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(incoming().prereqGateColumnId)))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['prereqGateColumnId', 'prereqGatedColumnIds', 'updatedAt'])
+            && ((incoming().get('prereqGateColumnId', '') == '' && incoming().get('prereqGatedColumnIds', []).size() == 0)
+              || (incoming().prereqGatedColumnIds.size() >= 1
+                && incoming().prereqGatedColumnIds[0] == incoming().prereqGateColumnId
+                && exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(incoming().prereqGateColumnId))))
             && canManageColumnsOnBoard(boardId)
           ) ||
           (
