@@ -25,25 +25,29 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { AccessDeniedView } from './components/AccessDeniedView';
-import { AdminPage } from './components/AdminPage';
-import { ActivityModal } from './components/ActivityModal';
-import { SprintsModal, sprintProgress } from './components/SprintsModal';
-import { getMentionsSeenAt, mentionsOf } from './lib/mentions';
-import { AllChatsModal } from './components/AllChatsModal';
-import { BoardModal } from './components/BoardModal';
-import { CalendarTimelineView } from './components/CalendarTimelineView';
-import { ColumnSettingsModal } from './components/ColumnSettingsModal';
-import { CreateTaskModal } from './components/CreateTaskModal';
-import { DocsModal } from './components/DocsModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { JoinBoardModal } from './components/JoinBoardModal';
 import { KanbanColumn } from './components/KanbanColumn';
-import { buildTaskNotifications, NotificationsModal } from './components/NotificationsModal';
-import { ShareBoardModal } from './components/ShareBoardModal';
+import {
+  ActivityModal,
+  AdminPage,
+  AllChatsModal,
+  BoardModal,
+  CalendarTimelineView,
+  ColumnSettingsModal,
+  CreateTaskModal,
+  DocsModal,
+  JoinBoardModal,
+  NotificationsModal,
+  ShareBoardModal,
+  SprintsModal,
+  TaskDetailModal,
+  ThemeSettingsModal,
+} from './components/lazy';
 import { Sidebar } from './components/Sidebar';
 import { SignInView } from './components/SignInView';
-import { TaskDetailModal } from './components/TaskDetailModal';
-import { ThemeSettingsModal } from './components/ThemeSettingsModal';
+import { buildTaskNotifications } from './lib/notifications';
+import { getMentionsSeenAt, mentionsOf } from './lib/mentions';
+import { sprintProgress } from './lib/sprints';
 import { resolveSafeBoardBackgroundUrl } from './lib/boardBackgrounds';
 import { auth } from './lib/firebase';
 import {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pencil, Plus, Target, Trash2, X } from 'lucide-react';
 import { createSprint, deleteSprint, updateSprint, type SprintInput } from '../lib/kanbanService';
+import { sprintProgress } from '../lib/sprints';
 import { LIMITS, type Board, type Sprint, type SprintStatus, type Task } from '../types/kanban';
 
 interface SprintsModalProps {
@@ -25,15 +26,6 @@ const STATUS_CLASS: Record<SprintStatus, string> = {
 };
 
 const EMPTY_FORM: SprintInput = { name: '', goal: '', startDate: '', endDate: '', status: 'planned' };
-
-/** Points done / planned for the tasks in a sprint. */
-export function sprintProgress(sprintId: string, tasks: Task[]) {
-  const inSprint = tasks.filter((t) => t.sprintId === sprintId);
-  const total = inSprint.reduce((sum, t) => sum + (t.storyPoints ?? 0), 0);
-  const done = inSprint.filter((t) => t.completed).reduce((sum, t) => sum + (t.storyPoints ?? 0), 0);
-  const unestimated = inSprint.filter((t) => !t.storyPoints).length;
-  return { count: inSprint.length, total, done, unestimated };
-}
 
 /**
  * Plan time-boxed sprints for a board. Board managers create, edit, start,

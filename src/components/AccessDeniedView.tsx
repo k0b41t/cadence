@@ -19,7 +19,7 @@ import {
   type PendingBoardJoinTarget,
   type ThemeMode,
 } from '../types/kanban';
-import { DocsModal } from './DocsModal';
+import { DocsModal } from './lazy';
 
 interface AccessDeniedViewProps {
   user: User;
