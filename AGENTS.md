@@ -121,6 +121,37 @@ Check that it is green before the owner merges.
 | `firebase-blueprint.json` | Firestore data model description |
 | `docs/` | Incident write-ups and the owner's [AI handoff guide](docs/ai-collaboration.md) |
 
+## Current state (handoff, 2026-12-10)
+
+Read this first if you are picking the repo up cold. Check `git log` for anything newer.
+
+- **Rules build marker: `2026-12-10-r13`.** If your copy shows a lower number, it is stale.
+- **Merged so far:** PRs 1-4 (rules expression-limit fix, chat delete fix, build marker,
+  AI docs), 5-6 (shared AI rules, console merge commands), 7 (`.env.local` config,
+  rules headroom script, activity log, PR links, @mentions, sprints + story points,
+  lazy modals, CI), 8 (Windows deploy fix, stale-cache fix), 9 (blocked flags and
+  prerequisites), 10 (WebP backgrounds), 11 (prerequisite gate in rules, r11),
+  12 (Black Glass theme, UI Effects, r12), and the PR that adds this section
+  (blurple Black Glass, Embossed effect, r13).
+- **Owner setup:** the owner deploys from Windows with `npm run deploy:prod` after
+  `git pull` on `main`. Their gitignored `.env.local` holds the `VITE_FIREBASE_*`
+  values plus `VITE_BOOTSTRAP_ADMIN_EMAIL` and `VITE_SCHOOL_DOMAIN` (see
+  `.env.example`). Scripts must work on Windows paths (`scripts/build-rules.mjs`
+  was fixed for this in PR 8).
+- **Appearance:** curated color themes and fonts are saved per device
+  (localStorage). UI Effects (none, glass, neon, embossed, grain, matte) are saved
+  on `users/{uid}.effect`, so they follow the student. Effect styles are plain CSS
+  in `src/index.css` keyed on `html[data-cadence-effect]`; adding an effect means
+  updating `UI_EFFECTS`, the rules enum, the emulator test, and
+  `firebase-blueprint.json` together. Keep blur off individual cards (Chromebook
+  performance) and keep blocked cards' red ring (`[data-blocked='true']`).
+- **App-only behavior** is listed in
+  [Things the app enforces](#things-the-app-enforces-not-only-the-rules): blocked
+  escalation is computed client-side, and loops longer than two tasks are only
+  refused by the app (rules cap prerequisites at 5 because of Firestore's 10-read limit).
+- **Known loose ends:** see the owner's list in
+  [docs/ai-collaboration.md](docs/ai-collaboration.md#loose-ends-and-ideas).
+
 ## Firestore rules: required workflow
 
 1. **Run the emulator tests before and after any change to `firestore.rules`.**
