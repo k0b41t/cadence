@@ -58,3 +58,7 @@ Admins may change any mutable field in one write. New task fields should get the
 
 `/boards/{boardId}/activity/{activityId}` is an append-only log the app writes after each task change (created, moved, edited, completed/reopened, assigned, reviewer set, reviewed, deleted). Anyone who can access the board can read it. A whitelisted user with board access can add entries only as themselves (`actorId == request.auth.uid`, `createdAt == request.time`) on an active board. Nobody can edit an entry. Only the board owner or an admin can delete entries (used when a board is deleted). The log shows who made a change; because the app writes it, it is a teaching aid, not a tamper-proof audit trail.
 
+## 5. Chat @mentions (rules r7)
+
+Task chat messages may carry an optional `mentions` list (at most 10 user ids) naming the teammates written as `@Name` in the text. The rules bound its type and size only; the app fills it from board members and shows mentions in each person's Notifications.
+

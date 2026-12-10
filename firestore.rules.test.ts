@@ -837,6 +837,18 @@ async function runTests() {
   await assertFails(deleteDoc(doc(dbViewer, 'boards', 'board_1', 'messages', 'msg_other')));
   await assertSucceeds(deleteDoc(doc(dbManager, 'boards', 'board_1', 'messages', 'msg_other')));
 
+  // @mentions in task chat (rules r7): up to 10 mentioned uids per message.
+  const mentionMsg = (id: string, mentions: string[]) => ({
+    id, boardId: 'board_1', taskId: 'task_1', taskTitle: 'Existing Task', ownerId: CREATOR.uid,
+    senderId: MEMBER_CONTRIB.uid, senderName: 'Contributor', text: '@Viewer can you check this?', mentions,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  await assertSucceeds(setDoc(doc(dbContrib, 'boards', 'board_1', 'messages', 'msg_mention'), mentionMsg('msg_mention', [MEMBER_VIEWER.uid])));
+  await assertFails(
+    setDoc(doc(dbContrib, 'boards', 'board_1', 'messages', 'msg_mention_spam'), mentionMsg('msg_mention_spam', Array.from({ length: 11 }, (_, k) => `u${k}`)))
+  );
+  await assertFails(setDoc(doc(dbContrib, 'boards', 'board_1', 'messages', 'msg_mention_bad'), mentionMsg('msg_mention_bad', 'not-a-list' as unknown as string[])));
+
   // Activity log (rules r6): members log their own changes; entries are append-only.
   const activity = (id: string, actorId: string, extra: Record<string, unknown> = {}) => ({
     id, boardId: 'board_1', actorId, actorName: 'Someone', action: 'moved', taskId: 'task_1',

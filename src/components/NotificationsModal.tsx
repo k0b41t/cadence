@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, BellOff, CalendarClock, Flag, X } from 'lucide-react';
+import { AtSign, Bell, BellOff, CalendarClock, Flag, X } from 'lucide-react';
 import { getTodayDateKey, toggleTaskNotifications } from '../lib/kanbanService';
-import type { Board, Task } from '../types/kanban';
+import type { Board, Task, TaskMessage } from '../types/kanban';
+import { markMentionsSeen, mentionsOf } from '../lib/mentions';
 
 export interface TaskNotificationItem {
   key: string;
@@ -84,7 +85,9 @@ interface NotificationsModalProps {
   activeBoard: Board | null;
   activeBoardCanEdit?: boolean;
   allTasks: Task[];
-  onOpenTask: (boardId: string, taskId: string) => void;
+  allMessages?: TaskMessage[];
+  initialTab?: 'alerts' | 'mentions';
+  onOpenTask: (boardId: string, taskId: string, focusChat?: boolean) => void;
   onClose: () => void;
 }
 
@@ -105,13 +108,15 @@ export function NotificationsModal({
   activeBoard,
   activeBoardCanEdit = false,
   allTasks,
+  allMessages = [],
+  initialTab = 'alerts',
   onOpenTask,
   onClose,
 }: NotificationsModalProps) {
   const todayKey = useMemo(() => getTodayDateKey(), []);
   const [scope, setScope] = useState<'all' | 'current'>('all');
   const [leadDays, setLeadDays] = useState<3 | 7 | 14>(7);
-  const [tab, setTab] = useState<'alerts' | 'muted'>('alerts');
+  const [tab, setTab] = useState<'alerts' | 'mentions' | 'muted'>(initialTab);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -139,6 +144,15 @@ export function NotificationsModal({
     () => buildTaskNotifications(scopedTasks, boardMap, todayKey, leadDays),
     [scopedTasks, boardMap, todayKey, leadDays]
   );
+
+  const mentions = useMemo(() => {
+    const mine = mentionsOf(allMessages, uid);
+    return scope === 'current' && activeBoard ? mine.filter((m) => m.boardId === activeBoard.id) : mine;
+  }, [allMessages, uid, scope, activeBoard]);
+
+  useEffect(() => {
+    if (tab === 'mentions') markMentionsSeen(uid);
+  }, [tab, uid]);
 
   const mutedTasks = useMemo(() => {
     return scopedTasks
@@ -216,6 +230,19 @@ export function NotificationsModal({
             <button
               type="button"
               role="tab"
+              aria-selected={tab === 'mentions'}
+              onClick={() => setTab('mentions')}
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                tab === 'mentions'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              Mentions · {mentions.length}
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={tab === 'muted'}
               onClick={() => setTab('muted')}
               className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums ${
@@ -287,7 +314,34 @@ export function NotificationsModal({
 
         {/* List Body */}
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-          {tab === 'alerts' ? (
+          {tab === 'mentions' ? (
+            mentions.length === 0 ? (
+              <div className="px-6 py-12 text-center space-y-1.5">
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-200">No mentions in the last 14 days</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  When a teammate writes @your name in a task chat, it shows up here.
+                </p>
+              </div>
+            ) : (
+              mentions.map((msg) => (
+                <button
+                  key={msg.id}
+                  type="button"
+                  onClick={() => onOpenTask(msg.boardId, msg.taskId, true)}
+                  className="w-full px-6 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors space-y-1 focus:outline-none"
+                >
+                  <div className="flex items-center gap-2 text-xs">
+                    <AtSign className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">{msg.senderName}</span>
+                    <span className="text-slate-500 dark:text-slate-400 truncate">
+                      in {msg.taskTitle} · {boardMap.get(msg.boardId)?.title ?? 'a board'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 break-words">{msg.text}</p>
+                </button>
+              ))
+            )
+          ) : tab === 'alerts' ? (
             alerts.length === 0 ? (
               <div className="px-6 py-12 text-center space-y-1.5">
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-200">

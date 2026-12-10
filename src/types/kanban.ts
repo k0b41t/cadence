@@ -73,6 +73,7 @@ export const LIMITS = {
   TASK_MILESTONE_TITLE_MAX: 60,
   SUBTASK_TITLE_MAX: 140,
   MESSAGE_TEXT_MAX: 1000,
+  MESSAGE_MENTIONS_MAX: 10,
   ACTIVITY_DETAIL_MAX: 200,
   ACTIVITY_FEED_MAX: 150,
   INVITE_LABEL_MAX: 60,
@@ -556,6 +557,8 @@ export interface TaskMessage {
   senderId: string;
   senderName: string;
   text: string;
+  /** UIDs of people @mentioned in the text (max LIMITS.MESSAGE_MENTIONS_MAX). */
+  mentions?: string[];
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }

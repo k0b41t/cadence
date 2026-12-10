@@ -2353,7 +2353,8 @@ export async function sendTaskMessage(
   senderName: string,
   board: Board,
   task: Pick<Task, 'id' | 'title'>,
-  text: string
+  text: string,
+  mentions: string[] = []
 ): Promise<string> {
   assertValidId(actorUid, 'userId');
   assertValidId(board.id, 'boardId');
@@ -2365,6 +2366,10 @@ export async function sendTaskMessage(
     sanitizeText(senderName || 'Team Member', LIMITS.USER_DISPLAY_NAME_MAX) || 'Team Member';
   const cleanTaskTitle =
     sanitizeText(task.title || 'Untitled Task', LIMITS.TASK_TITLE_MAX) || 'Untitled Task';
+
+  const cleanMentions = Array.from(new Set(mentions))
+    .filter((m) => ID_REGEX.test(m) && m !== actorUid)
+    .slice(0, LIMITS.MESSAGE_MENTIONS_MAX);
 
   const messageId = generateId('msg');
   const path = `boards/${board.id}/messages/${messageId}`;
@@ -2378,6 +2383,7 @@ export async function sendTaskMessage(
       senderId: actorUid,
       senderName: cleanSender,
       text: cleanText,
+      ...(cleanMentions.length > 0 ? { mentions: cleanMentions } : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });

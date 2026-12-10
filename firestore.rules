@@ -1,5 +1,5 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-10-r6 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-10-r7 (deploy check marker; comment only, no effect on access)
 // Template: the admin-email and school-domain placeholders below are filled from .env.local
 // by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
@@ -699,6 +699,7 @@ service cloud.firestore {
         && data.senderId is string && isValidId(data.senderId)
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && (!('mentions' in data) || (data.mentions is list && data.mentions.size() <= 10))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1408,7 +1409,7 @@ service cloud.firestore {
           && isValidId(boardId)
           && isValidId(messageId)
           && incoming().keys().hasAll(['id', 'boardId', 'taskId', 'taskTitle', 'ownerId', 'senderId', 'senderName', 'text', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['id', 'boardId', 'taskId', 'taskTitle', 'ownerId', 'senderId', 'senderName', 'text', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['id', 'boardId', 'taskId', 'taskTitle', 'ownerId', 'senderId', 'senderName', 'text', 'mentions', 'createdAt', 'updatedAt'])
           && isValidTaskMessage(incoming(), boardId, messageId)
           && incoming().senderId == request.auth.uid
           && incoming().createdAt == request.time

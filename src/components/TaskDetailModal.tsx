@@ -49,6 +49,7 @@ import {
   type TaskMessage,
   type TaskMilestone,
 } from '../types/kanban';
+import { activeMentionQuery, extractMentionUids, insertMention, splitMentions, type MentionPerson } from '../lib/mentions';
 
 interface TaskDetailModalProps {
   uid: string;
@@ -59,7 +60,7 @@ interface TaskDetailModalProps {
   columns: Column[];
   allTasks: Task[];
   messages: TaskMessage[];
-  assigneeOptions: Array<{ uid: string; label: string }>;
+  assigneeOptions: Array<{ uid: string; label: string; shortName?: string }>;
   canCreateTasks: boolean;
   canEditTasks: boolean;
   canDeleteTasks: boolean;
@@ -460,6 +461,31 @@ export function TaskDetailModal({
     }
   };
 
+  // People who can be @mentioned in this task's chat (everyone on the board but you).
+  const mentionPeople = useMemo<MentionPerson[]>(
+    () =>
+      assigneeOptions
+        .filter((opt) => opt.uid !== uid)
+        .map((opt) => ({ uid: opt.uid, name: (opt.shortName || opt.label).trim() }))
+        .filter((p) => p.name.length > 0),
+    [assigneeOptions, uid]
+  );
+  const mentionNames = useMemo(
+    () => assigneeOptions.map((opt) => (opt.shortName || opt.label).trim()).filter(Boolean),
+    [assigneeOptions]
+  );
+  const mentionQuery = activeMentionQuery(newMessageText);
+  const mentionSuggestions = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.trim().toLowerCase();
+    return mentionPeople.filter((p) => p.name.toLowerCase().startsWith(q) || (q && p.name.toLowerCase().includes(q))).slice(0, 6);
+  }, [mentionQuery, mentionPeople]);
+
+  const pickMention = (person: MentionPerson) => {
+    setNewMessageText((prev) => insertMention(prev, person));
+    chatInputRef.current?.focus();
+  };
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = newMessageText.trim();
@@ -467,7 +493,14 @@ export function TaskDetailModal({
     setSendingMessage(true);
     setErrorMsg(null);
     try {
-      await sendTaskMessage(uid, senderName, board, { id: task.id, title: title.trim() || task.title }, clean);
+      await sendTaskMessage(
+        uid,
+        senderName,
+        board,
+        { id: task.id, title: title.trim() || task.title },
+        clean,
+        extractMentionUids(clean, mentionPeople)
+      );
       setNewMessageText('');
     } catch (err) {
       setErrorMsg(
@@ -1256,7 +1289,22 @@ export function TaskDetailModal({
                         )}
                       </div>
                       <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words">
-                        {msg.text}
+                        {splitMentions(msg.text, mentionNames).map((seg, i) =>
+                          seg.mention ? (
+                            <span
+                              key={i}
+                              className={`font-semibold rounded px-0.5 ${
+                                msg.mentions?.includes(uid)
+                                  ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200'
+                                  : 'text-blue-700 dark:text-blue-300'
+                              }`}
+                            >
+                              {seg.text}
+                            </span>
+                          ) : (
+                            <span key={i}>{seg.text}</span>
+                          )
+                        )}
                       </p>
                     </div>
                   );
@@ -1266,14 +1314,42 @@ export function TaskDetailModal({
             )}
 
             {canPostChat ? (
-              <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+              <form onSubmit={handleSendMessage} className="relative flex items-center gap-2">
+                {mentionSuggestions.length > 0 && (
+                  <ul
+                    role="listbox"
+                    aria-label="Mention a teammate"
+                    className="absolute bottom-full left-0 mb-1 w-64 max-h-48 overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-10 py-1"
+                  >
+                    {mentionSuggestions.map((person) => (
+                      <li key={person.uid}>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            pickMention(person);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          @{person.name}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <input
                   ref={chatInputRef}
                   type="text"
                   maxLength={LIMITS.MESSAGE_TEXT_MAX}
                   value={newMessageText}
                   onChange={(e) => setNewMessageText(e.target.value)}
-                  placeholder="Write a message to this task's chat log..."
+                  onKeyDown={(e) => {
+                    if ((e.key === 'Tab' || e.key === 'Enter') && mentionSuggestions.length > 0) {
+                      e.preventDefault();
+                      pickMention(mentionSuggestions[0]);
+                    }
+                  }}
+                  placeholder="Write a message... type @ to mention a teammate"
                   className="flex-1 px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
                 <button

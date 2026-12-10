@@ -1145,6 +1145,7 @@
           "minLength": 1,
           "maxLength": 1000
         },
+        "mentions": { "type": "array", "items": { "type": "string" }, "maxItems": 10, "description": "UIDs of teammates @mentioned in the text" },
         "createdAt": {
           "type": "string",
           "format": "date-time",

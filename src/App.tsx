@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEven
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   ArrowRight,
+  AtSign,
   Bell,
   CalendarDays,
   ChevronDown,
@@ -25,6 +26,7 @@ import {
 import { AccessDeniedView } from './components/AccessDeniedView';
 import { AdminPage } from './components/AdminPage';
 import { ActivityModal } from './components/ActivityModal';
+import { getMentionsSeenAt, mentionsOf } from './lib/mentions';
 import { AllChatsModal } from './components/AllChatsModal';
 import { BoardModal } from './components/BoardModal';
 import { CalendarTimelineView } from './components/CalendarTimelineView';
@@ -284,6 +286,7 @@ function WorkspaceApp() {
   const [allChatsOpen, setAllChatsOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsTab, setNotificationsTab] = useState<'alerts' | 'mentions'>('alerts');
   const [docsOpen, setDocsOpen] = useState(false);
   const [joinModalState, setJoinModalState] = useState<{
     boardId?: string;
@@ -891,6 +894,14 @@ function WorkspaceApp() {
     [allTasks, boardMap]
   );
 
+  // Mentions of me newer than the last time I opened the Mentions tab.
+  const unseenMentionsCount = useMemo(() => {
+    if (!user || notificationsOpen) return 0;
+    const seenAt = getMentionsSeenAt(user.uid);
+    return mentionsOf(allMessages, user.uid).filter((m) => (m.createdAt?.toMillis?.() ?? Date.now()) > seenAt)
+      .length;
+  }, [allMessages, user, notificationsOpen]);
+
   const safeBoardBackgroundUrl = useMemo(
     () => resolveSafeBoardBackgroundUrl(activeBoard?.backgroundImageUrl),
     [activeBoard?.backgroundImageUrl]
@@ -947,13 +958,13 @@ function WorkspaceApp() {
     }
   };
 
-  const handleOpenTaskFromNotification = async (boardId: string, taskId: string) => {
+  const handleOpenTaskFromNotification = async (boardId: string, taskId: string, focusChat = false) => {
     setNotificationsOpen(false);
     if (activeBoardId === boardId) {
       setSelectedTaskId(taskId);
-      setTaskModalFocusChat(false);
+      setTaskModalFocusChat(focusChat);
     } else {
-      setPendingOpenTask({ boardId, taskId, focusChat: false });
+      setPendingOpenTask({ boardId, taskId, focusChat });
       await handleSelectBoard(boardId);
     }
   };
@@ -1355,12 +1366,17 @@ function WorkspaceApp() {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setNotificationsOpen(true)}
+              onClick={() => {
+                setNotificationsTab(unseenMentionsCount > 0 ? 'mentions' : 'alerts');
+                setNotificationsOpen(true);
+              }}
               aria-label="Notifications"
               title={
-                upcomingNotificationsCount > 0
-                  ? `Notifications (${upcomingNotificationsCount} upcoming)`
-                  : 'Notifications'
+                unseenMentionsCount > 0
+                  ? `Notifications (${unseenMentionsCount} new mention${unseenMentionsCount === 1 ? '' : 's'})`
+                  : upcomingNotificationsCount > 0
+                    ? `Notifications (${upcomingNotificationsCount} upcoming)`
+                    : 'Notifications'
               }
               className={`inline-flex items-center gap-1 p-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                 upcomingNotificationsCount > 0
@@ -1371,6 +1387,12 @@ function WorkspaceApp() {
               <Bell className="w-4 h-4 shrink-0" />
               {upcomingNotificationsCount > 0 && (
                 <span className="text-[11px] leading-none">{upcomingNotificationsCount}</span>
+              )}
+              {unseenMentionsCount > 0 && (
+                <span className="inline-flex items-center gap-0.5 text-[11px] leading-none text-blue-700 dark:text-blue-300">
+                  <AtSign className="w-3 h-3" />
+                  {unseenMentionsCount}
+                </span>
               )}
             </button>
 
@@ -1939,6 +1961,8 @@ function WorkspaceApp() {
           activeBoard={activeBoard}
           activeBoardCanEdit={effectivePermissions.canEditTasks}
           allTasks={allTasks}
+          allMessages={allMessages}
+          initialTab={notificationsTab}
           onOpenTask={handleOpenTaskFromNotification}
           onClose={() => setNotificationsOpen(false)}
         />
