@@ -3,7 +3,7 @@
 ## 1. Data Invariants
 
 1. **Identity & Email Verification**: All writes require `request.auth != null` and `request.auth.token.email_verified == true`.
-2. **Global Admins**: Global administrators are verified via `isAdmin()`, which checks `request.auth.token.email_verified == true` alongside either the bootstrapped runtime admin email (`btuttle@orangeusd.org`) or a trusted `/admins/{uid}` document. Admins have full access to all boards and utilities across the workspace.
+2. **Global Admins**: Global administrators are verified via `isAdmin()`, which checks `request.auth.token.email_verified == true` alongside either the bootstrapped runtime admin email (`VITE_BOOTSTRAP_ADMIN_EMAIL` in `.env.local`, written into the deployed rules by `scripts/build-rules.mjs`) or a trusted `/admins/{uid}` document. Admins have full access to all boards and utilities across the workspace.
 3. **PII Isolation & Safe Collaboration Lookup**: User emails are strictly isolated in `/users/{userId}/private/info`. Collaboration lookup uses `/emailLookup/{sha256(email)}` with `allow list: if false;` and zero plaintext email fields.
 4. **Master Gate & Granular Board Permissions**:
    - The Board (`/boards/{boardId}`) is the ownership anchor (`ownerId`).
@@ -16,13 +16,13 @@
 8. **Atomicity Guarantee**: Creating `/users/{uid}/boardRefs/{boardId}` during invite redemption requires `existsAfter(/databases/$(database)/documents/boards/$(boardId)/members/$(uid))` in the same batch.
 9. **Terminal State Locking**: Archived boards (`status == 'archived'`) block all non-admin updates to the board and all non-admin writes to columns, tasks, subtasks, messages, and invites.
 10. **Temporal Integrity & Immutability**: `createdAt == request.time` on create, immutable on update; `updatedAt == request.time` on create and update; `createdBy == request.auth.uid` on new task/column/subtask/invite creation.
-11. **Task Link & Milestone Integrity**: Task `links` are bounded to 8 items with `http(s)://` URLs (blocking `javascript:`/`data:` schemes), and `milestones`/`placedOnColumnAt`/`completedAt` enforce bounded `YYYY-MM-DD` dates and max 8 milestones.
+11. **Task Link & Milestone Integrity**: Task `links` and `milestones` are lists of at most 8 items and `tags` at most 5. Rules cannot loop over list items, so they check only that the first link uses an `http(s)://` URL; the app sanitizes every item on write and again on read (`normalizeStoredTask`), dropping any non-`http(s)` link. `placedOnColumnAt`/`completedAt`/`dueDate`/`reviewedAt` must be empty or `YYYY-MM-DD`.
 12. **Column Threshold Color & Notification Toggle Integrity**: Column `colorRules` are bounded to 6 rules with integer thresholds (`1..100`) and either preset color tokens (`slate`, `amber`, `red`, `emerald`, `blue`, `violet`) or strict 7-char hex RGB strings (`^#[0-9a-fA-F]{6}$`), and `Task.notificationsEnabled` is strictly boolean.
 13. **Access Whitelist, User Permissions & Join-Code Gate**: Only global admins (`isAdmin()`) or verified users with an active `/whitelist/{email}` document (`isAllowedWorkspaceUser()`) can initialize a user profile, register `emailLookup`, or participate in boards. Creating new `/boards/{boardId}` documents additionally requires `isAdmin()` or `whitelist/{email}.canCreateBoards == true` (`canUserCreateBoards()`). Only `isAdmin()` can list or modify `/whitelist` or `/accessCodes`. Verified users may redeem an active `/accessCodes/{codeId}` to create only their own `/whitelist/{email}` entry bound to that code's exact `label`, `canCreateBoards` permission, and `active: true` (cannot overwrite suspended entries or escalate `canCreateBoards`).
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 
-1. **Admin Email Spoofing**: User signs in with `email: "btuttle@orangeusd.org"` and `email_verified: false` and attempts to list `/boards` or read another user's board. -> `PERMISSION_DENIED`
+1. **Admin Email Spoofing**: User signs in with `email: "<bootstrap admin email>"` and `email_verified: false` and attempts to list `/boards` or read another user's board. -> `PERMISSION_DENIED`
 2. **Self-Assigned Global Admin**: Non-admin User B attempts to create `/admins/{uid_B}` to escalate to global admin. -> `PERMISSION_DENIED`
 3. **Self-Assigned Board Membership**: Non-member User B attempts to create `/boards/board_1/members/{uid_B}` with `canManageColumns: true` without an invite or owner grant. -> `PERMISSION_DENIED`
 4. **Invite Privilege Escalation**: User B redeems a `viewer` invite (`canCreateTasks: false`) while submitting `canCreateTasks: true` in `/boards/board_1/members/{uid_B}`. -> `PERMISSION_DENIED`
@@ -39,4 +39,31 @@
 15. **Unsafe Task Link Injection**: Board contributor attempts to attach a `javascript:alert(1)` link to a task. -> `PERMISSION_DENIED`
 16. **Column Color Rule Poisoning**: Board creator or manager attempts to inject an arbitrary color value (`expression(alert(1))`) or negative threshold into `Column.colorRules`. -> `PERMISSION_DENIED`
 17. **Unwhitelisted, Board-Creation Escalation & Forged Access-Code Bypass**: Verified user whose email is NOT in `/whitelist` attempts to create `/users/{uid}`, list `/whitelist` or `/accessCodes`, self-whitelist with an inactive/missing code, escalate `canCreateBoards: true` when redeeming a restricted code, create `/boards/{boardId}` when `canCreateBoards` is `false`, or re-activate a suspended whitelist entry. -> `PERMISSION_DENIED`
+
+## 3. Task update key groups (rules r5)
+
+A non-admin task update must change keys from exactly one group (plus `updatedAt`), and only that group's fields are validated:
+
+| Group | Keys | Needs |
+| --- | --- | --- |
+| move | `columnId`, `position`, `placedOnColumnAt` | `canEditTasks` (column must exist) |
+| edit | task detail fields incl. `assigneeId` | `canEditTasks`; changing the assignee also needs assign rights |
+| review | `reviewed`, `reviewedAt`, `reviewedBy` | `canEditTasks`; `reviewedBy` must be empty or the caller |
+| assign | `assigneeId` | assign rights (manager role or `canAssignTasks`) |
+| reviewer | `reviewerId` (+ review reset fields) | assign rights |
+| planning | `sprintId`, `storyPoints` | `canEditTasks`; sprint must exist on the board, points are whole numbers 0-100 |
+
+Admins may change any mutable field in one write. New task fields should get their own group so the heaviest writes stay under the 1,000-expression limit (`npm run test:rules` measures the headroom).
+
+## 4. Activity log (rules r6)
+
+`/boards/{boardId}/activity/{activityId}` is an append-only log the app writes after each task change (created, moved, edited, completed/reopened, assigned, reviewer set, reviewed, deleted). Anyone who can access the board can read it. A whitelisted user with board access can add entries only as themselves (`actorId == request.auth.uid`, `createdAt == request.time`) on an active board. Nobody can edit an entry. Only the board owner or an admin can delete entries (used when a board is deleted). The log shows who made a change; because the app writes it, it is a teaching aid, not a tamper-proof audit trail.
+
+## 5. Chat @mentions (rules r7)
+
+Task chat messages may carry an optional `mentions` list (at most 10 user ids) naming the teammates written as `@Name` in the text. The rules bound its type and size only; the app fills it from board members and shows mentions in each person's Notifications.
+
+## 6. Sprints and story points (rules r8)
+
+`/boards/{boardId}/sprints/{sprintId}` holds a board's sprints (`name`, `goal`, `startDate`, `endDate`, `status` planned/active/closed). Anyone with board access can read them. Board managers (`canManageColumns`), the board owner and admins create and edit them on active boards; the owner, admins and managers can delete them. Tasks may carry `sprintId` ('' = backlog; otherwise an existing sprint on the same board) and `storyPoints` (whole number 0-100). They change through the `planning` key group above.
 

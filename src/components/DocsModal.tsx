@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, Check, ChevronDown, Copy, Terminal, X } from 'lucide-react';
+import { DISPLAY_SCHOOL_DOMAIN } from '../types/kanban';
 
 type ReaderMode = 'all' | 'fast' | 'guided';
 
@@ -48,7 +49,7 @@ git --version`,
         heading: '1. Opening Command Prompt on Windows',
         paragraphs: [
           'The Command Prompt (often called a terminal or shell) lets you run developer commands directly without clicking through menus.',
-          'Press the Windows Key, type cmd, and click Command Prompt. It opens inside your Windows User folder (for example: C:\\Users\\btuttle>). That path before the > symbol is your current working directory—the folder your terminal is currently standing inside.',
+          'Press the Windows Key, type cmd, and click Command Prompt. It opens inside your Windows User folder (for example: C:\\Users\\yourname>). That path before the > symbol is your current working directory—the folder your terminal is currently standing inside.',
         ],
       },
       {
@@ -453,8 +454,8 @@ await ensureUserAndStarterWorkspace(nextUser, adminStatus.isAdmin || wlStatus.ca
       {
         heading: '2. Dedicated Admin Page & 8-Char Join Access Codes',
         paragraphs: [
-          'Admins (starting with btuttle@orangeusd.org) open Workspace Admin from the top bar or Sidebar to add single emails, bulk-paste rosters, toggle Create boards or Pause/Resume per account, generate random 8-character join codes with preset permissions, and manage Global Admins.',
-          'Clicking Copy Join Link copies a ?access=CODE URL that activates verified @orangeusd.org users into /whitelist using the code’s cohort label and canCreateBoards setting. Users outside @orangeusd.org must be explicitly added to /whitelist by an Admin.',
+          'Admins (starting with the bootstrap admin set in .env.local) open Workspace Admin from the top bar or Sidebar to add single emails, bulk-paste rosters, toggle Create boards or Pause/Resume per account, generate random 8-character join codes with preset permissions, and manage Global Admins.',
+          `Clicking Copy Join Link copies a ?access=CODE URL that activates verified @${DISPLAY_SCHOOL_DOMAIN} users into /whitelist using the code’s cohort label and canCreateBoards setting. Users outside @${DISPLAY_SCHOOL_DOMAIN} must be explicitly added to /whitelist by an Admin.`,
         ],
       },
       {

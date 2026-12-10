@@ -1,0 +1,55 @@
+# Runs on every pull request and every push to main. Checks only: it never
+# deploys and needs no secrets (the owner deploys with `npm run deploy:prod`).
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Type check and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+        env:
+          # Placeholder values so the build matches a real one; nothing is deployed.
+          VITE_BOOTSTRAP_ADMIN_EMAIL: teacher@school.example
+          VITE_SCHOOL_DOMAIN: school.example
+
+  rules:
+    name: Firestore rules tests and expression headroom
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm install --no-save --legacy-peer-deps firebase-tools @firebase/rules-unit-testing
+      - name: Check the rules template still renders
+        run: npm run rules:build
+        env:
+          VITE_BOOTSTRAP_ADMIN_EMAIL: teacher@school.example
+          VITE_SCHOOL_DOMAIN: school.example
+      - run: npm run test:rules

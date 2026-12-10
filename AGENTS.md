@@ -73,7 +73,15 @@ rules so one assistant never silently undoes the other's work:
 Never commit secrets, API keys, `.env` / `.env.local` files,
 `firebase-applet-config.json`, `.firebaserc`, student data, rosters, or new
 personal or school details (names, emails, domains). Use placeholders such as
-`teacher@example.org` in docs and tests.
+`teacher@school.example` in docs and tests.
+
+The bootstrap admin email and the school domain live only in the owner's
+gitignored `.env.local` (`VITE_BOOTSTRAP_ADMIN_EMAIL`, `VITE_SCHOOL_DOMAIN`; see
+`.env.example`). The app reads them from `import.meta.env` via
+`src/types/kanban.ts`. `firestore.rules` is a template with the placeholders
+`__BOOTSTRAP_ADMIN_EMAIL__` and `__SCHOOL_DOMAIN_REGEX__`; never replace them with
+real values. `npm run rules:build` writes the filled-in `build/firestore.rules`,
+which is what `firebase.json` deploys.
 
 ## Commands
 
@@ -83,11 +91,14 @@ personal or school details (names, emails, domains). Use placeholders such as
 | Dev server (port 3000) | `npm run dev` |
 | Type check ("lint") | `npm run lint` |
 | Production build | `npm run build` |
-| Rules tests | see [Firestore rules](#firestore-rules-required-workflow) below |
+| Rules tests + expression headroom | `npm run test:rules` (setup in [Firestore rules](#firestore-rules-required-workflow) below) |
+| Fill rules template from `.env.local` | `npm run rules:build` (part of `deploy:prod`) |
 | Deploy (owner only) | `npm run deploy:prod` |
 
 Before handing off any code change, `npm run lint` and `npm run build` must pass.
-There is no CI, so nothing else will catch a broken build before the owner deploys.
+GitHub Actions (`.github/workflows/checks.yml`) runs lint, build and
+`npm run test:rules` on every pull request and push to `main`. It never deploys.
+Check that it is green before the owner merges.
 
 ## Where things are
 
@@ -95,10 +106,13 @@ There is no CI, so nothing else will catch a broken build before the owner deplo
 | --- | --- |
 | `src/App.tsx` | App shell and most top-level state (large file) |
 | `src/components/` | React UI (modals, Kanban columns, task cards, admin page) |
+| `src/components/lazy.tsx` | On-demand loading for modals; import modals from here in `App.tsx` to keep the first download small |
+| `.github/workflows/checks.yml` | CI: lint, build, rules tests on every PR (no deploy) |
 | `src/lib/kanbanService.ts` | Every Firestore read and write the app makes |
 | `src/lib/firebase.ts` | Firebase setup (applet config file or `VITE_FIREBASE_*` env) |
 | `src/types/kanban.ts` | Shared types, roles, and permission constants |
-| `firestore.rules` | All access control (large; see the limit below) |
+| `firestore.rules` | All access control, as a template (large; see the limit below) |
+| `scripts/build-rules.mjs` | Fills the rules template into `build/firestore.rules` for deploy |
 | `firestore.rules.test.ts` | Emulator tests for the rules |
 | `security_spec.md` | Intended access model; rules must match it |
 | `firebase-blueprint.json` | Firestore data model description |
@@ -112,8 +126,13 @@ There is no CI, so nothing else will catch a broken build before the owner deplo
 
    ```
    npm install --no-save --legacy-peer-deps firebase-tools @firebase/rules-unit-testing tsx
-   npx firebase-tools emulators:exec --only firestore --project cadence-rbac-test "npx tsx firestore.rules.test.ts"
+   npm run test:rules
    ```
+
+   `test:rules` runs `firestore.rules.test.ts` and then `scripts/rules-headroom.ts`,
+   which measures how much of the 1,000-expression budget the heaviest task writes
+   leave free and fails below a minimum. Both read the rules template and fill the
+   placeholders with test values.
 
    Requires Java (JDK 21+). `--legacy-peer-deps` avoids a peer-dependency
    conflict with the app's `firebase` version. The run must exit with code 0.
@@ -133,6 +152,13 @@ There is no CI, so nothing else will catch a broken build before the owner deplo
    - Never call `request.resource.data.diff(resource.data).affectedKeys()` more
      than once per rule. Compute it once and pass it to helpers.
    - On update, validate only the fields that changed.
+   - Group task update keys (see `security_spec.md` section 3). A new task field
+     gets its own group instead of joining the big edit group.
+   - Check `npm run test:rules` headroom output before and after; do not let a
+     case drop below the minimum.
+   - When a request is **denied**, the emulator's explanation may also say
+     `maximum of 1000 expressions` because it explains every branch. That is
+     expected for denials. For **allowed** writes it is a real failure.
    - When a rule exceeds the limit, Firestore returns a generic
      `Missing or insufficient permissions`. It looks like a role bug but is not.
      The emulator output says `maximum of 1000 expressions`.

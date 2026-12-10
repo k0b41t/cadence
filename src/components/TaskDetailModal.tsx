@@ -9,6 +9,7 @@ import {
   FileText,
   Flag,
   GitBranch,
+  GitPullRequest,
   Link2,
   MessageSquare,
   Plus,
@@ -34,6 +35,7 @@ import {
   updateTaskAssignee,
   updateTaskDetails,
   updateTaskReviewer,
+  updateTaskPlanning,
 } from '../lib/kanbanService';
 import {
   isColumnReviewGated,
@@ -43,11 +45,14 @@ import {
   type Priority,
   type Subtask,
   type Task,
+  type Sprint,
+  STORY_POINT_OPTIONS,
   type TaskLink,
   type TaskLinkKind,
   type TaskMessage,
   type TaskMilestone,
 } from '../types/kanban';
+import { activeMentionQuery, extractMentionUids, insertMention, splitMentions, type MentionPerson } from '../lib/mentions';
 
 interface TaskDetailModalProps {
   uid: string;
@@ -58,7 +63,8 @@ interface TaskDetailModalProps {
   columns: Column[];
   allTasks: Task[];
   messages: TaskMessage[];
-  assigneeOptions: Array<{ uid: string; label: string }>;
+  assigneeOptions: Array<{ uid: string; label: string; shortName?: string }>;
+  sprints?: Sprint[];
   canCreateTasks: boolean;
   canEditTasks: boolean;
   canDeleteTasks: boolean;
@@ -151,6 +157,7 @@ export function TaskDetailModal({
   initialFocusChat = false,
   onToggleSubtask,
   onClose,
+  sprints = [],
 }: TaskDetailModalProps) {
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
@@ -192,6 +199,21 @@ export function TaskDetailModal({
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [savingPlanning, setSavingPlanning] = useState(false);
+
+  // Sprint and story points save immediately (their own rules key group).
+  const handlePlanningChange = async (input: { sprintId?: string; storyPoints?: number }) => {
+    if (!canEditTasks || savingPlanning) return;
+    setSavingPlanning(true);
+    setErrorMsg(null);
+    try {
+      await updateTaskPlanning(board.id, task.id, input);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to update sprint or story points.');
+    } finally {
+      setSavingPlanning(false);
+    }
+  };
 
   const chatSectionRef = useRef<HTMLDivElement | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
@@ -397,7 +419,7 @@ export function TaskDetailModal({
       if (columnId !== task.columnId) {
         const targetColTasks = allTasks.filter((t) => t.columnId === columnId);
         const maxPos = targetColTasks.reduce((m, t) => Math.max(m, t.position), 0);
-        await moveTask(board.id, task.id, columnId, maxPos + 1000, true);
+        await moveTask(board.id, task.id, columnId, maxPos + 1000, true, task.title);
       }
       await updateTaskDetails(board.id, task.id, {
         title,
@@ -442,7 +464,7 @@ export function TaskDetailModal({
     if (!canDeleteTasks || saving) return;
     setSaving(true);
     try {
-      await deleteTask(board.id, task.id);
+      await deleteTask(board.id, task.id, task.title);
       onClose();
     } catch (err) {
       setErrorMsg(
@@ -459,6 +481,31 @@ export function TaskDetailModal({
     }
   };
 
+  // People who can be @mentioned in this task's chat (everyone on the board but you).
+  const mentionPeople = useMemo<MentionPerson[]>(
+    () =>
+      assigneeOptions
+        .filter((opt) => opt.uid !== uid)
+        .map((opt) => ({ uid: opt.uid, name: (opt.shortName || opt.label).trim() }))
+        .filter((p) => p.name.length > 0),
+    [assigneeOptions, uid]
+  );
+  const mentionNames = useMemo(
+    () => assigneeOptions.map((opt) => (opt.shortName || opt.label).trim()).filter(Boolean),
+    [assigneeOptions]
+  );
+  const mentionQuery = activeMentionQuery(newMessageText);
+  const mentionSuggestions = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const q = mentionQuery.trim().toLowerCase();
+    return mentionPeople.filter((p) => p.name.toLowerCase().startsWith(q) || (q && p.name.toLowerCase().includes(q))).slice(0, 6);
+  }, [mentionQuery, mentionPeople]);
+
+  const pickMention = (person: MentionPerson) => {
+    setNewMessageText((prev) => insertMention(prev, person));
+    chatInputRef.current?.focus();
+  };
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = newMessageText.trim();
@@ -466,7 +513,14 @@ export function TaskDetailModal({
     setSendingMessage(true);
     setErrorMsg(null);
     try {
-      await sendTaskMessage(uid, senderName, board, { id: task.id, title: title.trim() || task.title }, clean);
+      await sendTaskMessage(
+        uid,
+        senderName,
+        board,
+        { id: task.id, title: title.trim() || task.title },
+        clean,
+        extractMentionUids(clean, mentionPeople)
+      );
       setNewMessageText('');
     } catch (err) {
       setErrorMsg(
@@ -492,7 +546,7 @@ export function TaskDetailModal({
     setAssigneeError(null);
     setErrorMsg(null);
     try {
-      await updateTaskAssignee(board.id, task.id, nextAssigneeId);
+      await updateTaskAssignee(board.id, task.id, nextAssigneeId, task.title);
     } catch (err) {
       setAssigneeId(prevAssigneeId);
       const formatted = formatTaskMutationError(err, 'Unable to update assignee.', {
@@ -518,7 +572,7 @@ export function TaskDetailModal({
     setReviewError(null);
     setErrorMsg(null);
     try {
-      await updateTaskReviewer(board.id, task.id, nextReviewerId);
+      await updateTaskReviewer(board.id, task.id, nextReviewerId, task.title);
     } catch (err) {
       setReviewerId(prevReviewerId);
       const formatted = formatTaskMutationError(err, 'Unable to assign reviewer.', {
@@ -550,7 +604,7 @@ export function TaskDetailModal({
     setReviewError(null);
     setErrorMsg(null);
     try {
-      await toggleTaskReviewed(board.id, task.id, nextReviewed, uid);
+      await toggleTaskReviewed(board.id, task.id, nextReviewed, uid, task.title);
     } catch (err) {
       setReviewed(prevReviewed);
       setReviewedAt(prevReviewedAt);
@@ -793,6 +847,51 @@ export function TaskDetailModal({
               </div>
             </div>
 
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label htmlFor="task-sprint-select" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Sprint
+                </label>
+                <select
+                  id="task-sprint-select"
+                  disabled={!canEditTasks || savingPlanning}
+                  value={task.sprintId && sprints.some((s) => s.id === task.sprintId) ? task.sprintId : ''}
+                  onChange={(e) => handlePlanningChange({ sprintId: e.target.value })}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
+                >
+                  <option value="">Backlog (no sprint)</option>
+                  {sprints.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {s.status === 'closed' ? ' (closed)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="task-points-select" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Story points
+                </label>
+                <select
+                  id="task-points-select"
+                  disabled={!canEditTasks || savingPlanning}
+                  value={String(task.storyPoints ?? 0)}
+                  onChange={(e) => handlePlanningChange({ storyPoints: Number(e.target.value) })}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
+                >
+                  <option value="0">Not estimated</option>
+                  {task.storyPoints && !(STORY_POINT_OPTIONS as readonly number[]).includes(task.storyPoints) ? (
+                    <option value={String(task.storyPoints)}>{task.storyPoints}</option>
+                  ) : null}
+                  {STORY_POINT_OPTIONS.map((pts) => (
+                    <option key={pts} value={String(pts)}>
+                      {pts}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             <div className="space-y-1.5">
               <label htmlFor="task-desc-input" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                 Notes
@@ -933,7 +1032,9 @@ export function TaskDetailModal({
                 <ul className="space-y-1.5">
                   {links.map((link) => {
                     const icon =
-                      link.kind === 'repo' ? (
+                      link.kind === 'pr' ? (
+                        <GitPullRequest className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" />
+                      ) : link.kind === 'repo' ? (
                         <GitBranch className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
                       ) : link.kind === 'file' ? (
                         <FileText className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
@@ -1030,6 +1131,7 @@ export function TaskDetailModal({
                     }}
                     className="sm:col-span-2 px-2 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
+                    <option value="pr">Pull request</option>
                     <option value="repo">Repo</option>
                     <option value="file">File</option>
                     <option value="doc">Doc</option>
@@ -1252,7 +1354,22 @@ export function TaskDetailModal({
                         )}
                       </div>
                       <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words">
-                        {msg.text}
+                        {splitMentions(msg.text, mentionNames).map((seg, i) =>
+                          seg.mention ? (
+                            <span
+                              key={i}
+                              className={`font-semibold rounded px-0.5 ${
+                                msg.mentions?.includes(uid)
+                                  ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200'
+                                  : 'text-blue-700 dark:text-blue-300'
+                              }`}
+                            >
+                              {seg.text}
+                            </span>
+                          ) : (
+                            <span key={i}>{seg.text}</span>
+                          )
+                        )}
                       </p>
                     </div>
                   );
@@ -1262,14 +1379,42 @@ export function TaskDetailModal({
             )}
 
             {canPostChat ? (
-              <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+              <form onSubmit={handleSendMessage} className="relative flex items-center gap-2">
+                {mentionSuggestions.length > 0 && (
+                  <ul
+                    role="listbox"
+                    aria-label="Mention a teammate"
+                    className="absolute bottom-full left-0 mb-1 w-64 max-h-48 overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-10 py-1"
+                  >
+                    {mentionSuggestions.map((person) => (
+                      <li key={person.uid}>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            pickMention(person);
+                          }}
+                          className="w-full text-left px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          @{person.name}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <input
                   ref={chatInputRef}
                   type="text"
                   maxLength={LIMITS.MESSAGE_TEXT_MAX}
                   value={newMessageText}
                   onChange={(e) => setNewMessageText(e.target.value)}
-                  placeholder="Write a message to this task's chat log..."
+                  onKeyDown={(e) => {
+                    if ((e.key === 'Tab' || e.key === 'Enter') && mentionSuggestions.length > 0) {
+                      e.preventDefault();
+                      pickMention(mentionSuggestions[0]);
+                    }
+                  }}
+                  placeholder="Write a message... type @ to mention a teammate"
                   className="flex-1 px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
                 <button

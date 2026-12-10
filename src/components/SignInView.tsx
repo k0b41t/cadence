@@ -3,7 +3,7 @@ import { signInWithPopup } from 'firebase/auth';
 import { ArrowRight, BookOpen, CheckSquare, Cog, Columns3, Moon, Sun } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
 import type { PendingBoardJoinTarget, ThemeMode } from '../types/kanban';
-import { DocsModal } from './DocsModal';
+import { DocsModal } from './lazy';
 
 interface SignInViewProps {
   theme: ThemeMode;

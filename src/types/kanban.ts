@@ -9,23 +9,41 @@ export type BoardRole = BuiltInBoardRole | 'custom';
 export const ID_REGEX = /^[a-zA-Z0-9_\-]+$/;
 export const CODE_REGEX = /^[A-Z0-9]{8}$/;
 
-export const BOOTSTRAP_ADMIN_EMAIL = 'btuttle@orangeusd.org';
-export const BOOTSTRAP_ADMIN_EMAILS = [
-  'btuttle@orangeusd.org',
-] as const;
+// School-specific values come from .env.local (see .env.example) so the public
+// repo holds no personal or school details. firestore.rules gets the same values
+// at deploy time via scripts/build-rules.mjs.
+const envAdminEmail = String(import.meta.env.VITE_BOOTSTRAP_ADMIN_EMAIL ?? '').trim().toLowerCase();
+const envSchoolDomain = String(import.meta.env.VITE_SCHOOL_DOMAIN ?? '')
+  .trim()
+  .toLowerCase()
+  .replace(/^@/, '');
 
-export const ALLOWED_SELF_JOIN_DOMAIN = 'orangeusd.org';
+if (!envAdminEmail || !envSchoolDomain) {
+  console.warn(
+    '[cadence] VITE_BOOTSTRAP_ADMIN_EMAIL and/or VITE_SCHOOL_DOMAIN are not set. ' +
+      'Admin and self-join features stay off until you add them to .env.local.'
+  );
+}
+
+export const BOOTSTRAP_ADMIN_EMAIL = envAdminEmail;
+export const BOOTSTRAP_ADMIN_EMAILS: readonly string[] = envAdminEmail ? [envAdminEmail] : [];
+
+export const ALLOWED_SELF_JOIN_DOMAIN = envSchoolDomain;
+/** Domain to show in input placeholders and help text. */
+export const DISPLAY_SCHOOL_DOMAIN = envSchoolDomain || 'school.example';
 
 export function isBootstrapAdminEmail(email: string | null | undefined): boolean {
   if (!email) return false;
   const normalized = email.trim().toLowerCase();
-  return (BOOTSTRAP_ADMIN_EMAILS as readonly string[]).includes(normalized);
+  return BOOTSTRAP_ADMIN_EMAILS.includes(normalized);
 }
 
 export function isAllowedDomainEmail(email: string | null | undefined): boolean {
   if (!email) return false;
+  if (!ALLOWED_SELF_JOIN_DOMAIN) return false;
   const normalized = email.trim().toLowerCase();
-  return /^[^\s@/]+@orangeusd\.org$/.test(normalized);
+  const at = normalized.lastIndexOf('@');
+  return at > 0 && !/[\s/]/.test(normalized) && normalized.slice(at + 1) === ALLOWED_SELF_JOIN_DOMAIN && normalized.indexOf('@') === at;
 }
 
 export const LIMITS = {
@@ -55,13 +73,19 @@ export const LIMITS = {
   TASK_MILESTONE_TITLE_MAX: 60,
   SUBTASK_TITLE_MAX: 140,
   MESSAGE_TEXT_MAX: 1000,
+  MESSAGE_MENTIONS_MAX: 10,
+  ACTIVITY_DETAIL_MAX: 200,
+  SPRINT_NAME_MAX: 60,
+  SPRINT_GOAL_MAX: 300,
+  STORY_POINTS_MAX: 100,
+  ACTIVITY_FEED_MAX: 150,
   INVITE_LABEL_MAX: 60,
   WHITELIST_LABEL_MAX: 80,
   CODE_LENGTH: 8,
   POSITION_MAX: 1000000,
 } as const;
 
-export type TaskLinkKind = 'repo' | 'file' | 'doc' | 'other';
+export type TaskLinkKind = 'pr' | 'repo' | 'file' | 'doc' | 'other';
 
 export interface TaskLink {
   label: string;
@@ -510,9 +534,33 @@ export interface Task {
   reviewed?: boolean;
   reviewedAt?: string;
   reviewedBy?: string;
+  /** Sprint this task is planned for; '' or missing = backlog. */
+  sprintId?: string;
+  /** Story point estimate; 0 or missing = not estimated. */
+  storyPoints?: number;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
+
+export type SprintStatus = 'planned' | 'active' | 'closed';
+
+/** A time-boxed iteration on a board (boards/{boardId}/sprints). */
+export interface Sprint {
+  id: string;
+  boardId: string;
+  ownerId: string;
+  name: string;
+  goal: string;
+  startDate: string;
+  endDate: string;
+  status: SprintStatus;
+  createdBy: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+/** Fibonacci-style estimates offered in the UI (rules accept whole numbers 0-100). */
+export const STORY_POINT_OPTIONS = [1, 2, 3, 5, 8, 13, 21] as const;
 
 export interface Subtask {
   id: string;
@@ -536,8 +584,39 @@ export interface TaskMessage {
   senderId: string;
   senderName: string;
   text: string;
+  /** UIDs of people @mentioned in the text (max LIMITS.MESSAGE_MENTIONS_MAX). */
+  mentions?: string[];
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
+}
+
+export type ActivityAction =
+  | 'created'
+  | 'moved'
+  | 'edited'
+  | 'completed'
+  | 'reopened'
+  | 'assigned'
+  | 'reviewer_set'
+  | 'reviewed'
+  | 'unreviewed'
+  | 'deleted';
+
+/**
+ * One entry in a board's activity log (boards/{boardId}/activity). Written by the
+ * app after a task change succeeds. The rules guarantee actorId is the signed-in
+ * user; `detail` holds a column id (moved) or user id (assigned, reviewer_set).
+ */
+export interface ActivityEntry {
+  id: string;
+  boardId: string;
+  actorId: string;
+  actorName: string;
+  action: ActivityAction;
+  taskId: string;
+  taskTitle: string;
+  detail: string;
+  createdAt: Timestamp | null;
 }
 
 export type BoardTemplate = 'standard' | 'engineering' | 'minimal';

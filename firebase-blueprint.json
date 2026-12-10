@@ -976,6 +976,8 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]*$"
         },
+        "sprintId": { "type": "string", "description": "Sprint id this task is planned for, or empty string for backlog." },
+        "storyPoints": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Story point estimate; 0 = not estimated." },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -1070,6 +1072,42 @@
       },
       "required": ["id", "boardId", "taskId", "ownerId", "title", "completed", "position", "createdAt", "updatedAt"]
     },
+    "ActivityEntry": {
+      "title": "ActivityEntry",
+      "type": "object",
+      "description": "Append-only record of a task change on a board, written by the app after the change. actorId must be the signed-in user.",
+      "properties": {
+        "id": { "type": "string" },
+        "boardId": { "type": "string" },
+        "actorId": { "type": "string", "description": "UID of the user who made the change" },
+        "actorName": { "type": "string", "maxLength": 80 },
+        "action": { "type": "string", "enum": ["created", "moved", "edited", "completed", "reopened", "assigned", "reviewer_set", "reviewed", "unreviewed", "deleted"] },
+        "taskId": { "type": "string" },
+        "taskTitle": { "type": "string", "maxLength": 140 },
+        "detail": { "type": "string", "maxLength": 200, "description": "Target column id (moved) or user id (assigned, reviewer_set)" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boardId", "actorId", "actorName", "action", "taskId", "taskTitle", "detail", "createdAt"]
+    },
+    "Sprint": {
+      "title": "Sprint",
+      "type": "object",
+      "description": "A time-boxed iteration on a board. Tasks join it through task.sprintId.",
+      "properties": {
+        "id": { "type": "string" },
+        "boardId": { "type": "string" },
+        "ownerId": { "type": "string", "description": "Board owner UID" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "goal": { "type": "string", "maxLength": 300 },
+        "startDate": { "type": "string", "description": "YYYY-MM-DD or empty" },
+        "endDate": { "type": "string", "description": "YYYY-MM-DD or empty" },
+        "status": { "type": "string", "enum": ["planned", "active", "closed"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boardId", "ownerId", "name", "goal", "startDate", "endDate", "status", "createdBy", "createdAt", "updatedAt"]
+    },
     "TaskMessage": {
       "title": "TaskMessage",
       "description": "A persistent chat log message attached to a Kanban task.",
@@ -1128,6 +1166,7 @@
           "minLength": 1,
           "maxLength": 1000
         },
+        "mentions": { "type": "array", "items": { "type": "string" }, "maxItems": 10, "description": "UIDs of teammates @mentioned in the text" },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -1267,6 +1306,14 @@
     "/boards/{boardId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/TaskMessage" },
       "description": "Task chat log messages belonging to a Kanban board and linked to a task."
+    },
+    "/boards/{boardId}/sprints/{sprintId}": {
+      "schema": { "$ref": "#/entities/Sprint" },
+      "description": "Sprints (time-boxed iterations) planned on a board."
+    },
+    "/boards/{boardId}/activity/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityEntry" },
+      "description": "Board activity log: who created, moved, edited, assigned, reviewed or deleted which task."
     },
     "/boardBackgrounds/{backgroundId}": {
       "schema": { "$ref": "#/entities/BoardBackground" },

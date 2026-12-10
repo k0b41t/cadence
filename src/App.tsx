@@ -2,12 +2,15 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEven
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   ArrowRight,
+  AtSign,
   Bell,
   CalendarDays,
   ChevronDown,
   Columns3,
   Copy,
   Menu,
+  History,
+  Target,
   MessageSquare,
   PanelLeftOpen,
   Plus,
@@ -22,22 +25,29 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { AccessDeniedView } from './components/AccessDeniedView';
-import { AdminPage } from './components/AdminPage';
-import { AllChatsModal } from './components/AllChatsModal';
-import { BoardModal } from './components/BoardModal';
-import { CalendarTimelineView } from './components/CalendarTimelineView';
-import { ColumnSettingsModal } from './components/ColumnSettingsModal';
-import { CreateTaskModal } from './components/CreateTaskModal';
-import { DocsModal } from './components/DocsModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { JoinBoardModal } from './components/JoinBoardModal';
 import { KanbanColumn } from './components/KanbanColumn';
-import { buildTaskNotifications, NotificationsModal } from './components/NotificationsModal';
-import { ShareBoardModal } from './components/ShareBoardModal';
+import {
+  ActivityModal,
+  AdminPage,
+  AllChatsModal,
+  BoardModal,
+  CalendarTimelineView,
+  ColumnSettingsModal,
+  CreateTaskModal,
+  DocsModal,
+  JoinBoardModal,
+  NotificationsModal,
+  ShareBoardModal,
+  SprintsModal,
+  TaskDetailModal,
+  ThemeSettingsModal,
+} from './components/lazy';
 import { Sidebar } from './components/Sidebar';
 import { SignInView } from './components/SignInView';
-import { TaskDetailModal } from './components/TaskDetailModal';
-import { ThemeSettingsModal } from './components/ThemeSettingsModal';
+import { buildTaskNotifications } from './lib/notifications';
+import { getMentionsSeenAt, mentionsOf } from './lib/mentions';
+import { sprintProgress } from './lib/sprints';
 import { resolveSafeBoardBackgroundUrl } from './lib/boardBackgrounds';
 import { auth } from './lib/firebase';
 import {
@@ -70,6 +80,7 @@ import {
   subscribeBoardBackgrounds,
   subscribeBoardMembers,
   subscribeBoardMessages,
+  subscribeSprints,
   subscribeBoardSubtasks,
   subscribeColumns,
   subscribeMyWhitelistEntry,
@@ -96,6 +107,7 @@ import {
   type Priority,
   type Subtask,
   type Task,
+  type Sprint,
   type TaskMessage,
   type ThemeMode,
   type UserProfile,
@@ -280,7 +292,13 @@ function WorkspaceApp() {
   } | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [allChatsOpen, setAllChatsOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [sprintsOpen, setSprintsOpen] = useState(false);
+  const [sprints, setSprints] = useState<Sprint[]>([]);
+  // 'all' | 'backlog' | a sprint id
+  const [sprintFilter, setSprintFilter] = useState<string>('all');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsTab, setNotificationsTab] = useState<'alerts' | 'mentions'>('alerts');
   const [docsOpen, setDocsOpen] = useState(false);
   const [joinModalState, setJoinModalState] = useState<{
     boardId?: string;
@@ -665,13 +683,26 @@ function WorkspaceApp() {
     const unsubTasks = subscribeTasks(activeBoardId, setTasks);
     const unsubMembers = subscribeBoardMembers(activeBoardId, setMembers);
     const unsubMessages = subscribeBoardMessages(activeBoardId, setBoardMessages);
+    const unsubSprints = subscribeSprints(activeBoardId, setSprints);
     return () => {
       unsubCols();
       unsubTasks();
       unsubMembers();
       unsubMessages();
+      unsubSprints();
     };
   }, [user, workspaceReady, activeBoardId]);
+
+  // Sprint filter belongs to one board.
+  useEffect(() => {
+    setSprintFilter('all');
+    if (!activeBoardId) setSprints([]);
+  }, [activeBoardId]);
+
+  const selectedSprint = useMemo(
+    () => sprints.find((s) => s.id === sprintFilter) ?? null,
+    [sprints, sprintFilter]
+  );
 
   const taskIdsKey = useMemo(() => tasks.map((t) => t.id).sort().join(','), [tasks]);
 
@@ -844,6 +875,8 @@ function WorkspaceApp() {
       if (hideCompleted && t.completed) return false;
       if (myTasksOnly && t.assigneeId !== user?.uid) return false;
       if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
+      if (sprintFilter === 'backlog' && t.sprintId && sprints.some((s) => s.id === t.sprintId)) return false;
+      if (sprintFilter !== 'all' && sprintFilter !== 'backlog' && t.sprintId !== sprintFilter) return false;
       if (q) {
         const matchesTitle = t.title.toLowerCase().includes(q);
         const matchesDesc = t.description.toLowerCase().includes(q);
@@ -855,7 +888,7 @@ function WorkspaceApp() {
       }
       return true;
     });
-  }, [tasks, hideCompleted, myTasksOnly, user?.uid, priorityFilter, searchQuery, assigneeNameMap]);
+  }, [tasks, hideCompleted, myTasksOnly, user?.uid, priorityFilter, sprintFilter, sprints, searchQuery, assigneeNameMap]);
 
   const completedCount = useMemo(() => tasks.filter((t) => t.completed).length, [tasks]);
 
@@ -887,6 +920,14 @@ function WorkspaceApp() {
     () => buildTaskNotifications(allTasks, boardMap, getTodayDateKey(), 7).length,
     [allTasks, boardMap]
   );
+
+  // Mentions of me newer than the last time I opened the Mentions tab.
+  const unseenMentionsCount = useMemo(() => {
+    if (!user || notificationsOpen) return 0;
+    const seenAt = getMentionsSeenAt(user.uid);
+    return mentionsOf(allMessages, user.uid).filter((m) => (m.createdAt?.toMillis?.() ?? Date.now()) > seenAt)
+      .length;
+  }, [allMessages, user, notificationsOpen]);
 
   const safeBoardBackgroundUrl = useMemo(
     () => resolveSafeBoardBackgroundUrl(activeBoard?.backgroundImageUrl),
@@ -944,13 +985,13 @@ function WorkspaceApp() {
     }
   };
 
-  const handleOpenTaskFromNotification = async (boardId: string, taskId: string) => {
+  const handleOpenTaskFromNotification = async (boardId: string, taskId: string, focusChat = false) => {
     setNotificationsOpen(false);
     if (activeBoardId === boardId) {
       setSelectedTaskId(taskId);
-      setTaskModalFocusChat(false);
+      setTaskModalFocusChat(focusChat);
     } else {
-      setPendingOpenTask({ boardId, taskId, focusChat: false });
+      setPendingOpenTask({ boardId, taskId, focusChat });
       await handleSelectBoard(boardId);
     }
   };
@@ -967,6 +1008,7 @@ function WorkspaceApp() {
       title,
       position: maxPos + 1000,
       priority: 'medium',
+      sprintId: selectedSprint?.id,
     });
   };
 
@@ -1076,7 +1118,8 @@ function WorkspaceApp() {
       taskToMove.id,
       targetColumnId,
       nextPosition,
-      taskToMove.columnId !== targetColumnId
+      taskToMove.columnId !== targetColumnId,
+      taskToMove.title
     );
   };
 
@@ -1128,7 +1171,7 @@ function WorkspaceApp() {
     const maxPos = targetColTasks.reduce((m, t) => Math.max(m, t.position), 0);
     const nextPos = Math.min(LIMITS.POSITION_MAX, maxPos + 1000);
 
-    await moveTask(boardId, task.id, targetColumn.id, nextPos, true);
+    await moveTask(boardId, task.id, targetColumn.id, nextPos, true, task.title);
 
     setAutoMoveToast({
       id: `${task.id}-${Date.now()}`,
@@ -1351,12 +1394,17 @@ function WorkspaceApp() {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setNotificationsOpen(true)}
+              onClick={() => {
+                setNotificationsTab(unseenMentionsCount > 0 ? 'mentions' : 'alerts');
+                setNotificationsOpen(true);
+              }}
               aria-label="Notifications"
               title={
-                upcomingNotificationsCount > 0
-                  ? `Notifications (${upcomingNotificationsCount} upcoming)`
-                  : 'Notifications'
+                unseenMentionsCount > 0
+                  ? `Notifications (${unseenMentionsCount} new mention${unseenMentionsCount === 1 ? '' : 's'})`
+                  : upcomingNotificationsCount > 0
+                    ? `Notifications (${upcomingNotificationsCount} upcoming)`
+                    : 'Notifications'
               }
               className={`inline-flex items-center gap-1 p-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 tabular-nums ${
                 upcomingNotificationsCount > 0
@@ -1367,6 +1415,12 @@ function WorkspaceApp() {
               <Bell className="w-4 h-4 shrink-0" />
               {upcomingNotificationsCount > 0 && (
                 <span className="text-[11px] leading-none">{upcomingNotificationsCount}</span>
+              )}
+              {unseenMentionsCount > 0 && (
+                <span className="inline-flex items-center gap-0.5 text-[11px] leading-none text-blue-700 dark:text-blue-300">
+                  <AtSign className="w-3 h-3" />
+                  {unseenMentionsCount}
+                </span>
               )}
             </button>
 
@@ -1382,6 +1436,18 @@ function WorkspaceApp() {
                 <span className="text-[11px] leading-none">{allMessages.length}</span>
               )}
             </button>
+
+            {workspacePage !== 'admin' && activeBoard && (
+              <button
+                type="button"
+                onClick={() => setActivityOpen(true)}
+                aria-label="Board activity"
+                title="Board activity: who changed what"
+                className="inline-flex items-center gap-1 p-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <History className="w-4 h-4 shrink-0" />
+              </button>
+            )}
 
             {workspacePage !== 'admin' && activeBoard && (
               <button
@@ -1616,6 +1682,45 @@ function WorkspaceApp() {
             </div>
 
             <div className="flex items-center gap-3 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <select
+                  value={sprintFilter}
+                  onChange={(e) => setSprintFilter(e.target.value)}
+                  aria-label="Show tasks from sprint"
+                  title="Show tasks from a sprint"
+                  className="py-1.5 pl-2 pr-6 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 max-w-[160px]"
+                >
+                  <option value="all">All sprints</option>
+                  <option value="backlog">Backlog</option>
+                  {sprints.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {s.status === 'active' ? ' (active)' : s.status === 'closed' ? ' (closed)' : ''}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setSprintsOpen(true)}
+                  title="Plan sprints"
+                  className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+                >
+                  <Target className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">Sprints</span>
+                </button>
+                {selectedSprint && (() => {
+                  const p = sprintProgress(selectedSprint.id, tasks);
+                  return (
+                    <span
+                      className="hidden xl:inline text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap"
+                      title={selectedSprint.goal || undefined}
+                    >
+                      {p.done}/{p.total} pts{selectedSprint.endDate ? ` · ends ${selectedSprint.endDate}` : ''}
+                    </span>
+                  );
+                })()}
+              </div>
+
               <div
                 role="group"
                 aria-label="Workspace view"
@@ -1764,7 +1869,7 @@ function WorkspaceApp() {
                 setSelectedTaskId(task.id);
               }}
               onToggleTaskComplete={(task) =>
-                toggleTaskCompleted(activeBoard.id, task.id, !task.completed)
+                toggleTaskCompleted(activeBoard.id, task.id, !task.completed, task.title)
               }
             />
           ) : (
@@ -1779,6 +1884,7 @@ function WorkspaceApp() {
                     key={col.id}
                     column={col}
                     tasks={colTasks}
+                    pointsTotal={colTasks.reduce((sum, t) => sum + (t.storyPoints ?? 0), 0)}
                     canCreateTasks={effectivePermissions.canCreateTasks}
                     canEditTasks={effectivePermissions.canEditTasks}
                     canManageColumns={effectivePermissions.canManageColumns}
@@ -1804,7 +1910,7 @@ function WorkspaceApp() {
                       setSelectedTaskId(task.id);
                     }}
                     onToggleTaskComplete={(task) =>
-                      toggleTaskCompleted(activeBoard.id, task.id, !task.completed)
+                      toggleTaskCompleted(activeBoard.id, task.id, !task.completed, task.title)
                     }
                     onToggleSubtask={(task, sub) => void handleToggleSubtask(task, sub)}
                     onQuickCreateTask={handleQuickCreateTask}
@@ -1923,8 +2029,35 @@ function WorkspaceApp() {
           activeBoard={activeBoard}
           activeBoardCanEdit={effectivePermissions.canEditTasks}
           allTasks={allTasks}
+          allMessages={allMessages}
+          initialTab={notificationsTab}
           onOpenTask={handleOpenTaskFromNotification}
           onClose={() => setNotificationsOpen(false)}
+        />
+      )}
+
+      {sprintsOpen && activeBoard && user && (
+        <SprintsModal
+          uid={user.uid}
+          board={activeBoard}
+          sprints={sprints}
+          tasks={tasks}
+          canManage={isAdmin || (activeBoard.status === 'active' && effectivePermissions.canManageColumns)}
+          onClose={() => setSprintsOpen(false)}
+        />
+      )}
+
+      {activityOpen && activeBoard && (
+        <ActivityModal
+          board={activeBoard}
+          columns={columns}
+          tasks={tasks}
+          members={members}
+          onOpenTask={(boardId, taskId) => {
+            setActivityOpen(false);
+            void handleOpenTaskFromNotification(boardId, taskId);
+          }}
+          onClose={() => setActivityOpen(false)}
         />
       )}
 
@@ -1975,6 +2108,7 @@ function WorkspaceApp() {
           tasks={tasks}
           assigneeOptions={assigneeOptions}
           canAssignTasks={effectivePermissions.canAssignTasks}
+          defaultSprintId={selectedSprint?.id}
           onClose={() => setCreateTaskOpen(false)}
         />
       )}
@@ -1990,6 +2124,7 @@ function WorkspaceApp() {
           allTasks={tasks}
           messages={boardMessages}
           assigneeOptions={assigneeOptions}
+          sprints={sprints}
           canCreateTasks={effectivePermissions.canCreateTasks}
           canEditTasks={effectivePermissions.canEditTasks}
           canDeleteTasks={effectivePermissions.canDeleteTasks}

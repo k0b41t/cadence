@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Info, UserPlus, X } from 'lucide-react';
 import { bulkAddWhitelistByCreator } from '../lib/kanbanService';
-import { LIMITS } from '../types/kanban';
+import { DISPLAY_SCHOOL_DOMAIN, LIMITS } from '../types/kanban';
 
 interface AddUsersModalProps {
   uid: string;
@@ -50,7 +50,7 @@ export function AddUsersModal({ uid, isAdmin = false, onClose }: AddUsersModalPr
       }
       if (res.externalBlocked.length > 0) {
         parts.push(
-          `${res.externalBlocked.length} outside @orangeusd.org — ask an Admin to whitelist (${res.externalBlocked.slice(0, 3).join(', ')})`
+          `${res.externalBlocked.length} outside @${DISPLAY_SCHOOL_DOMAIN} — ask an Admin to whitelist (${res.externalBlocked.slice(0, 3).join(', ')})`
         );
       }
       if (res.invalid.length > 0) {

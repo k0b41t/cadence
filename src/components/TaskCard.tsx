@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from 'react';
-import { BellOff, Check, ChevronDown, Circle, Flag, Link2, MessageSquare, ShieldCheck } from 'lucide-react';
+import { BellOff, Check, ChevronDown, Circle, Flag, GitPullRequest, Link2, MessageSquare, ShieldCheck } from 'lucide-react';
 import type { Priority, Subtask, Task } from '../types/kanban';
 
 interface TaskCardProps {
@@ -64,7 +64,8 @@ export function TaskCard({
 
   const priorityInfo = PRIORITY_META[task.priority] ?? PRIORITY_META.medium;
   const due = formatDueDate(task.dueDate);
-  const linkCount = task.links?.length ?? 0;
+  const prLinks = (task.links ?? []).filter((l) => l.kind === 'pr');
+  const linkCount = (task.links?.length ?? 0) - prLinks.length;
   const milestoneCount = task.milestones?.length ?? 0;
   const completedSubtasks = subtasks.filter((s) => s.completed).length;
 
@@ -87,6 +88,29 @@ export function TaskCard({
     metaItems.push(
       <span key="tags" className="truncate max-w-[150px] text-slate-500 dark:text-slate-400">
         {task.tags.join(' / ')}
+      </span>
+    );
+  }
+  if (task.storyPoints) {
+    metaItems.push(
+      <span
+        key="points"
+        title={`${task.storyPoints} story point${task.storyPoints === 1 ? '' : 's'}`}
+        className="inline-flex items-center px-1.5 rounded bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 font-mono tabular-nums"
+      >
+        {task.storyPoints} pt{task.storyPoints === 1 ? '' : 's'}
+      </span>
+    );
+  }
+  if (prLinks.length > 0) {
+    metaItems.push(
+      <span
+        key="prs"
+        title={`Pull request${prLinks.length === 1 ? '' : 's'}: ${prLinks.map((l) => l.label).join(', ')}`}
+        className="inline-flex items-center gap-1 text-violet-700 dark:text-violet-300"
+      >
+        <GitPullRequest className="w-3 h-3" />
+        <span>{prLinks.length === 1 ? prLinks[0].label : prLinks.length}</span>
       </span>
     );
   }

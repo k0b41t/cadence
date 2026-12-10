@@ -5,6 +5,7 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import fs from 'node:fs';
+import { renderRules } from './scripts/rules-template.mjs';
 import {
   collection,
   deleteDoc,
@@ -21,23 +22,28 @@ import {
 
 let testEnv: RulesTestEnvironment;
 
-const ADMIN = { uid: 'admin_1', email: 'btuttle@orangeusd.org', email_verified: true };
-const ADMIN_ALT = { uid: 'admin_2', email: 'co_admin@orangeusd.org', email_verified: true };
-const STUDENT_PERSONAL = { uid: 'student_personal', email: 'tuttle1114@gmail.com', email_verified: true };
-const SPOOF_ADMIN = { uid: 'spoof_1', email: 'btuttle@orangeusd.org', email_verified: false };
+const ADMIN = { uid: 'admin_1', email: 'teacher@school.example', email_verified: true };
+const ADMIN_ALT = { uid: 'admin_2', email: 'co_admin@school.example', email_verified: true };
+const STUDENT_PERSONAL = { uid: 'student_personal', email: 'student.personal@gmail.example', email_verified: true };
+const SPOOF_ADMIN = { uid: 'spoof_1', email: 'teacher@school.example', email_verified: false };
 const CREATOR = { uid: 'creator_a', email: 'creator@example.com', email_verified: true };
 const MEMBER_VIEWER = { uid: 'viewer_b', email: 'viewer@example.com', email_verified: true };
 const MEMBER_CONTRIB = { uid: 'contrib_c', email: 'contrib@example.com', email_verified: true };
 const MEMBER_MANAGER = { uid: 'manager_m', email: 'manager@example.com', email_verified: true };
 const OUTSIDER = { uid: 'outsider_d', email: 'outsider@example.com', email_verified: true };
 const UNWHITELISTED_EXTERNAL = { uid: 'blocked_ext', email: 'blocked@example.com', email_verified: true };
-const UNWHITELISTED_DOMAIN = { uid: 'blocked_org', email: 'student_new@orangeusd.org', email_verified: true };
+const UNWHITELISTED_DOMAIN = { uid: 'blocked_org', email: 'student_new@school.example', email_verified: true };
 
 async function runTests() {
   testEnv = await initializeTestEnvironment({
     projectId: 'cadence-rbac-test',
     firestore: {
-      rules: fs.readFileSync('firestore.rules', 'utf8'),
+      // Fill the template placeholders with test values, the same way
+      // scripts/build-rules.mjs does for deploys.
+      rules: renderRules(fs.readFileSync('firestore.rules', 'utf8'), {
+        adminEmail: 'teacher@school.example',
+        domain: 'school.example',
+      }),
     },
   });
 
@@ -595,8 +601,8 @@ async function runTests() {
   );
   await assertSucceeds(deleteDoc(doc(dbAdminAlt, 'whitelist', 'external_guest@partner.org')));
   await assertSucceeds(
-    setDoc(doc(dbAdmin, 'whitelist', 'student1@orangeusd.org'), {
-      email: 'student1@orangeusd.org',
+    setDoc(doc(dbAdmin, 'whitelist', 'student1@school.example'), {
+      email: 'student1@school.example',
       label: 'Period 2',
       active: true,
       canCreateBoards: false,
@@ -606,20 +612,20 @@ async function runTests() {
     })
   );
   await assertSucceeds(
-    updateDoc(doc(dbAdmin, 'whitelist', 'student1@orangeusd.org'), {
+    updateDoc(doc(dbAdmin, 'whitelist', 'student1@school.example'), {
       canCreateBoards: true,
       updatedAt: serverTimestamp(),
     })
   );
   await assertSucceeds(
-    updateDoc(doc(dbAdmin, 'whitelist', 'student1@orangeusd.org'), {
+    updateDoc(doc(dbAdmin, 'whitelist', 'student1@school.example'), {
       label: 'Period 3',
       active: false,
       canCreateBoards: false,
       updatedAt: serverTimestamp(),
     })
   );
-  await assertSucceeds(deleteDoc(doc(dbAdmin, 'whitelist', 'student1@orangeusd.org')));
+  await assertSucceeds(deleteDoc(doc(dbAdmin, 'whitelist', 'student1@school.example')));
   // Invalid non-8-char access codes rejected
   await assertFails(
     setDoc(doc(dbAdmin, 'accessCodes', 'SHORT'), {
@@ -656,7 +662,7 @@ async function runTests() {
       updatedAt: serverTimestamp(),
     })
   );
-  // @orangeusd.org user cannot escalate canCreateBoards on self-join
+  // @school.example user cannot escalate canCreateBoards on self-join
   await assertFails(
     setDoc(doc(dbBlockedDomain, 'whitelist', UNWHITELISTED_DOMAIN.email), {
       email: UNWHITELISTED_DOMAIN.email,
@@ -669,7 +675,7 @@ async function runTests() {
       updatedAt: serverTimestamp(),
     })
   );
-  // @orangeusd.org user can self-whitelist with active 8-char code
+  // @school.example user can self-whitelist with active 8-char code
   await assertSucceeds(
     setDoc(doc(dbBlockedDomain, 'whitelist', UNWHITELISTED_DOMAIN.email), {
       email: UNWHITELISTED_DOMAIN.email,
@@ -705,10 +711,10 @@ async function runTests() {
     })
   );
   // Option C: Non-admin board creators cannot probe or add to whitelist, nor get emailLookup hashes
-  await assertFails(getDoc(doc(dbCreator, 'whitelist', 'student2@orangeusd.org')));
+  await assertFails(getDoc(doc(dbCreator, 'whitelist', 'student2@school.example')));
   await assertFails(
-    setDoc(doc(dbCreator, 'whitelist', 'student2@orangeusd.org'), {
-      email: 'student2@orangeusd.org',
+    setDoc(doc(dbCreator, 'whitelist', 'student2@school.example'), {
+      email: 'student2@school.example',
       label: 'Unauthorized',
       active: true,
       canCreateBoards: false,
@@ -772,6 +778,24 @@ async function runTests() {
     })
   );
   await assertFails(updateDoc(doc(dbViewer, 'boards', 'board_1', 'tasks', 'task_1'), fullSave('')));
+  // Grouped update paths (rules r5): admins may save everything at once; members must
+  // stay within one key group, and each group still validates its own fields.
+  await assertSucceeds(updateDoc(doc(dbAdmin, 'boards', 'board_1', 'tasks', 'task_1'), { ...fullSave(CREATOR.uid), columnId: 'col_1', position: 4000 }));
+  await assertFails(
+    updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), { title: 'Edit and move at once', position: 4500, updatedAt: serverTimestamp() })
+  );
+  await assertFails(
+    updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { columnId: 'col_missing', position: 10, updatedAt: serverTimestamp() })
+  );
+  await assertFails(
+    updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { reviewed: true, reviewedBy: MEMBER_MANAGER.uid, reviewedAt: '2026-12-10', updatedAt: serverTimestamp() })
+  );
+  await assertSucceeds(
+    updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { reviewed: true, reviewedBy: MEMBER_CONTRIB.uid, reviewedAt: '2026-12-10', updatedAt: serverTimestamp() })
+  );
+  await assertFails(
+    updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { title: '', updatedAt: serverTimestamp() })
+  );
   for (const [actor, actorDb] of [[MEMBER_MANAGER, dbManager], [CREATOR, dbCreator]] as const) {
     const bigTaskId = `task_big_${actor.uid}`;
     await assertSucceeds(
@@ -812,6 +836,76 @@ async function runTests() {
   });
   await assertFails(deleteDoc(doc(dbViewer, 'boards', 'board_1', 'messages', 'msg_other')));
   await assertSucceeds(deleteDoc(doc(dbManager, 'boards', 'board_1', 'messages', 'msg_other')));
+
+  // @mentions in task chat (rules r7): up to 10 mentioned uids per message.
+  const mentionMsg = (id: string, mentions: string[]) => ({
+    id, boardId: 'board_1', taskId: 'task_1', taskTitle: 'Existing Task', ownerId: CREATOR.uid,
+    senderId: MEMBER_CONTRIB.uid, senderName: 'Contributor', text: '@Viewer can you check this?', mentions,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  await assertSucceeds(setDoc(doc(dbContrib, 'boards', 'board_1', 'messages', 'msg_mention'), mentionMsg('msg_mention', [MEMBER_VIEWER.uid])));
+  await assertFails(
+    setDoc(doc(dbContrib, 'boards', 'board_1', 'messages', 'msg_mention_spam'), mentionMsg('msg_mention_spam', Array.from({ length: 11 }, (_, k) => `u${k}`)))
+  );
+  await assertFails(setDoc(doc(dbContrib, 'boards', 'board_1', 'messages', 'msg_mention_bad'), mentionMsg('msg_mention_bad', 'not-a-list' as unknown as string[])));
+
+  // Sprints + story points (rules r8): managers plan sprints; editors set sprint/points.
+  const sprint = (id: string, by: string, extra: Record<string, unknown> = {}) => ({
+    id, boardId: 'board_1', ownerId: CREATOR.uid, name: 'Sprint 1', goal: 'Ship login', startDate: '2026-12-01',
+    endDate: '2026-12-14', status: 'active', createdBy: by, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra,
+  });
+  await assertSucceeds(setDoc(doc(dbManager, 'boards', 'board_1', 'sprints', 'spr_1'), sprint('spr_1', MEMBER_MANAGER.uid)));
+  await assertFails(setDoc(doc(dbContrib, 'boards', 'board_1', 'sprints', 'spr_2'), sprint('spr_2', MEMBER_CONTRIB.uid)));
+  await assertFails(setDoc(doc(dbManager, 'boards', 'board_1', 'sprints', 'spr_3'), sprint('spr_3', MEMBER_MANAGER.uid, { status: 'someday' })));
+  await assertSucceeds(getDocs(collection(dbViewer, 'boards', 'board_1', 'sprints')));
+  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1', 'sprints', 'spr_1'), { status: 'closed', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'sprints', 'spr_1'), { name: 'Mine now', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { sprintId: 'spr_1', storyPoints: 5, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { sprintId: 'spr_missing', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { storyPoints: 2.5, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { storyPoints: 8, title: 'Mixed groups', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(dbViewer, 'boards', 'board_1', 'tasks', 'task_1'), { storyPoints: 3, updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { sprintId: '', storyPoints: 0, updatedAt: serverTimestamp() }));
+  await assertSucceeds(
+    setDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_sprint'), {
+      id: 'task_sprint', boardId: 'board_1', columnId: 'col_1', ownerId: CREATOR.uid, createdBy: MEMBER_CONTRIB.uid,
+      assigneeId: '', title: 'Planned task', description: '', priority: 'medium', position: 7000, tags: [], dueDate: '',
+      completed: false, sprintId: 'spr_1', storyPoints: 3, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    setDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_sprint_bad'), {
+      id: 'task_sprint_bad', boardId: 'board_1', columnId: 'col_1', ownerId: CREATOR.uid, createdBy: MEMBER_CONTRIB.uid,
+      assigneeId: '', title: 'Planned task', description: '', priority: 'medium', position: 7000, tags: [], dueDate: '',
+      completed: false, sprintId: 'spr_nope', storyPoints: 3, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(deleteDoc(doc(dbContrib, 'boards', 'board_1', 'sprints', 'spr_1')));
+  await assertSucceeds(deleteDoc(doc(dbManager, 'boards', 'board_1', 'sprints', 'spr_1')));
+
+  // Activity log (rules r6): members log their own changes; entries are append-only.
+  const activity = (id: string, actorId: string, extra: Record<string, unknown> = {}) => ({
+    id, boardId: 'board_1', actorId, actorName: 'Someone', action: 'moved', taskId: 'task_1',
+    taskTitle: 'Existing Task', detail: 'col_1', createdAt: serverTimestamp(), ...extra,
+  });
+  const STRANGER = { uid: 'stranger_s', email: 'stranger@example.com' };
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'whitelist', STRANGER.email), {
+      email: STRANGER.email, label: 'Test Cohort', active: true, canCreateBoards: false,
+      addedBy: ADMIN.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+  });
+  const dbStranger = testEnv.authenticatedContext(STRANGER.uid, { email: STRANGER.email, email_verified: true }).firestore();
+  await assertSucceeds(setDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_1'), activity('act_1', MEMBER_CONTRIB.uid)));
+  await assertSucceeds(getDocs(collection(dbViewer, 'boards', 'board_1', 'activity')));
+  await assertFails(getDocs(collection(dbStranger, 'boards', 'board_1', 'activity')));
+  await assertFails(setDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_2'), activity('act_2', CREATOR.uid)));
+  await assertFails(setDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_3'), activity('act_3', MEMBER_CONTRIB.uid, { action: 'hacked' })));
+  await assertFails(setDoc(doc(dbStranger, 'boards', 'board_1', 'activity', 'act_4'), activity('act_4', STRANGER.uid)));
+  await assertFails(setDoc(doc(dbContrib, 'boards', 'board_archived', 'activity', 'act_5'), { ...activity('act_5', MEMBER_CONTRIB.uid), boardId: 'board_archived' }));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_1'), { detail: 'rewritten' }));
+  await assertFails(deleteDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_1')));
+  await assertSucceeds(deleteDoc(doc(dbCreator, 'boards', 'board_1', 'activity', 'act_1')));
 
   await testEnv.cleanup();
 }

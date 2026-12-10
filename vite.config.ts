@@ -28,6 +28,22 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      // The Firebase SDK chunk alone is ~570 kB; it is cached separately.
+      chunkSizeWarningLimit: 600,
+      rolldownOptions: {
+        output: {
+          // Keep big, rarely-changing libraries in their own files so browsers
+          // reuse them from cache after an app update.
+          codeSplitting: {
+            groups: [
+              { name: 'firebase', test: /node_modules[\\/](@firebase|firebase|re2js)[\\/]/ },
+              { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

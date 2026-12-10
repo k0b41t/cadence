@@ -1,5 +1,7 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-09-r3 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-10-r8 (deploy check marker; comment only, no effect on access)
+// Template: the admin-email and school-domain placeholders below are filled from .env.local
+// by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
   match /databases/{database}/documents {
     // Global Safety Net: default deny everything
@@ -21,7 +23,7 @@ service cloud.firestore {
     function isBootstrapAdmin() {
       return isVerifiedUser()
         && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'btuttle@orangeusd.org';
+        && request.auth.token.email.lower() == '__BOOTSTRAP_ADMIN_EMAIL__';
     }
 
     function isAdmin() {
@@ -47,7 +49,7 @@ service cloud.firestore {
 
     function isAllowedDomainEmailKey(emailKey) {
       return isValidEmailKey(emailKey)
-        && emailKey.matches('^[^@\\s/]+@orangeusd\\.org$');
+        && emailKey.matches('^[^@\\s/]+@__SCHOOL_DOMAIN_REGEX__$');
     }
 
     function isAllowedDomainUser() {
@@ -171,13 +173,6 @@ service cloud.firestore {
         || (m != null && ('canEditTasks' in m.data) && m.data.canEditTasks == true);
     }
 
-    function canAssignTasksOnBoard(boardId) {
-      let m = getMember(boardId, request.auth.uid);
-      return isAdmin()
-        || isBoardOwner(boardId)
-        || (m != null && memberCanAssign(m.data));
-    }
-
     function canDeleteTasksOnBoard(boardId) {
       let m = getMember(boardId, request.auth.uid);
       return isAdmin()
@@ -192,31 +187,21 @@ service cloud.firestore {
         || (m != null && ('canManageColumns' in m.data) && m.data.canManageColumns == true);
     }
 
-    function assigneeUnchanged() {
-      return (!('assigneeId' in incoming()) && !('assigneeId' in existing()))
-        || (('assigneeId' in incoming()) && ('assigneeId' in existing()) && incoming().assigneeId == existing().assigneeId)
-        || (!('assigneeId' in existing()) && ('assigneeId' in incoming()) && incoming().assigneeId == '');
-    }
-
-    function reviewerUnchanged() {
-      return (!('reviewerId' in incoming()) && !('reviewerId' in existing()))
-        || (('reviewerId' in incoming()) && ('reviewerId' in existing()) && incoming().reviewerId == existing().reviewerId)
-        || (!('reviewerId' in existing()) && ('reviewerId' in incoming()) && incoming().reviewerId == '');
-    }
-
     // Task create authorization. Values are computed once via `let` to stay under the
     // 1,000-expression limit (large new tasks with links/milestones/tags exceeded it).
+    // Authorization (cheap gets) runs before field validation so denied requests stop early.
     function canCreateTask(boardId, taskId) {
       let data = request.resource.data;
       let keys = data.keys();
-      return keys.hasAll(['id', 'boardId', 'columnId', 'ownerId', 'createdBy', 'assigneeId', 'title', 'description', 'priority', 'position', 'tags', 'dueDate', 'completed', 'createdAt', 'updatedAt'])
-        && keys.hasOnly(['id', 'boardId', 'columnId', 'ownerId', 'createdBy', 'assigneeId', 'title', 'description', 'priority', 'position', 'tags', 'dueDate', 'completed', 'placedOnColumnAt', 'completedAt', 'links', 'milestones', 'notificationsEnabled', 'reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'createdAt', 'updatedAt'])
-        && isValidTask(data, boardId, taskId)
-        && data.createdBy == request.auth.uid
+      return data.createdBy == request.auth.uid
         && data.createdAt == request.time
         && data.updatedAt == request.time
+        && canCreateTaskAuthorized(boardId, data)
+        && keys.hasAll(['id', 'boardId', 'columnId', 'ownerId', 'createdBy', 'assigneeId', 'title', 'description', 'priority', 'position', 'tags', 'dueDate', 'completed', 'createdAt', 'updatedAt'])
+        && keys.hasOnly(['id', 'boardId', 'columnId', 'ownerId', 'createdBy', 'assigneeId', 'title', 'description', 'priority', 'position', 'tags', 'dueDate', 'completed', 'placedOnColumnAt', 'completedAt', 'links', 'milestones', 'notificationsEnabled', 'reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'sprintId', 'storyPoints', 'createdAt', 'updatedAt'])
+        && isValidTask(data, boardId, taskId)
         && exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(data.columnId))
-        && canCreateTaskAuthorized(boardId, data);
+        && isValidTaskSprintRef(boardId, data.get('sprintId', ''));
     }
 
     function canCreateTaskAuthorized(boardId, data) {
@@ -242,61 +227,91 @@ service cloud.firestore {
         && (!hasAssignInput || memberCanAssign(m.data));
     }
 
-    // Validates only the fields this write changes (unchanged fields were validated when
-    // written). Re-validating the whole task on every save pushed large tasks (many links,
-    // milestones, tags) past the 1,000-expression limit.
-    function isValidTaskChanges(data, keys) {
-      return (!keys.hasAny(['columnId']) || isValidId(data.columnId))
-        && (!keys.hasAny(['assigneeId']) || isValidOptionalId(data.assigneeId))
-        && (!keys.hasAny(['title']) || (data.title is string && data.title.size() >= 1 && data.title.size() <= 140))
+    // ---- Task updates ----------------------------------------------------------------
+    // A non-admin update must fit exactly one of these key groups, and only that group's
+    // fields are validated (unchanged fields were validated when written). Splitting by
+    // group keeps every update well under the 1,000-expression limit and leaves room for
+    // new task fields: give a new field its own group rather than growing TASK_EDIT_KEYS.
+    //   move:   columnId, position, placedOnColumnAt          (canEditTasks)
+    //   edit:   the task detail form fields                   (canEditTasks; assignee change also needs assign)
+    //   review: reviewed, reviewedAt, reviewedBy              (canEditTasks)
+    //   assign: assigneeId                                    (assign)
+    //   reviewer: reviewerId (+ review reset fields)          (assign)
+    //   planning: sprintId, storyPoints                       (canEditTasks)
+    // Admins may change any mutable field; all changed fields are validated.
+
+    function isValidTaskDates(data, keys) {
+      return (!keys.hasAny(['dueDate']) || isValidDateString(data.dueDate))
+        && (!keys.hasAny(['placedOnColumnAt']) || isValidDateString(data.placedOnColumnAt))
+        && (!keys.hasAny(['completedAt']) || isValidDateString(data.completedAt));
+    }
+
+    function isValidTaskMoveChanges(data, keys, boardId) {
+      return (!keys.hasAny(['columnId']) || (
+          isValidId(data.columnId)
+          && exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(data.columnId))
+        ))
+        && (!keys.hasAny(['position']) || (data.position is number && data.position >= 0 && data.position <= 1000000))
+        && (!keys.hasAny(['placedOnColumnAt']) || isValidDateString(data.placedOnColumnAt));
+    }
+
+    function isValidTaskEditChanges(data, keys) {
+      return (!keys.hasAny(['title']) || (data.title is string && data.title.size() >= 1 && data.title.size() <= 140))
         && (!keys.hasAny(['description']) || (data.description is string && data.description.size() <= 2000))
         && (!keys.hasAny(['priority']) || data.priority in ['low', 'medium', 'high', 'urgent'])
-        && (!keys.hasAny(['position']) || (data.position is number && data.position >= 0 && data.position <= 1000000))
         && (!keys.hasAny(['tags']) || isValidTags(data.tags))
-        && (!keys.hasAny(['dueDate']) || isValidDateString(data.dueDate))
+        && isValidTaskDates(data, keys)
         && (!keys.hasAny(['completed']) || data.completed is bool)
-        && (!keys.hasAny(['placedOnColumnAt']) || isValidDateString(data.placedOnColumnAt))
-        && (!keys.hasAny(['completedAt']) || isValidDateString(data.completedAt))
         && (!keys.hasAny(['links']) || isValidTaskLinks(data.links))
         && (!keys.hasAny(['milestones']) || isValidTaskMilestones(data.milestones))
-        && (!keys.hasAny(['notificationsEnabled']) || data.notificationsEnabled is bool)
-        && (!keys.hasAny(['reviewerId']) || isValidOptionalId(data.reviewerId))
-        && (!keys.hasAny(['reviewed']) || data.reviewed is bool)
-        && (!keys.hasAny(['reviewedAt']) || isValidDateString(data.reviewedAt))
-        && (!keys.hasAny(['reviewedBy']) || isValidOptionalId(data.reviewedBy));
+        && (!keys.hasAny(['notificationsEnabled']) || data.notificationsEnabled is bool);
     }
 
-    // Task update authorization. Every expensive value (affected keys, board, member,
-    // assignee/reviewer change) is computed exactly once via `let` so the rule stays far
-    // below Firestore's 1,000-expression-per-request limit. The previous inline version
-    // re-ran diff().affectedKeys() 14x and hit that limit, denying every task edit.
-    function canUpdateTaskAuthorized(boardId) {
-      let data = incoming();
-      let prev = existing();
+    function isValidTaskPlanningChanges(data, keys, boardId) {
+      return (!keys.hasAny(['storyPoints']) || isValidStoryPoints(data.storyPoints))
+        && (!keys.hasAny(['sprintId']) || isValidTaskSprintRef(boardId, data.sprintId));
+    }
+
+    // reviewedBy may only be cleared or set to the caller (or left as it was).
+    function isValidTaskReviewChanges(data, keys) {
+      return (!keys.hasAny(['reviewed']) || data.reviewed is bool)
+        && (!keys.hasAny(['reviewedAt']) || isValidDateString(data.reviewedAt))
+        && (!keys.hasAny(['reviewedBy']) || (
+          data.get('reviewedBy', '') == ''
+          || data.reviewedBy == request.auth.uid
+        ));
+    }
+
+    // True when the assignee (or reviewer) field changes to a real person. Setting a
+    // previously missing field to '' does not count as a change.
+    function personChanged(keys, field, data, prev) {
+      return keys.hasAny([field]) && !(!(field in prev) && data[field] == '');
+    }
+
+    function isValidTaskPersonChange(boardId, prev, keys, data, field) {
+      return !personChanged(keys, field, data, prev)
+        || (isValidOptionalId(data[field]) && isValidTaskPerson(boardId, prev.ownerId, data[field]));
+    }
+
+    function canUpdateTask(boardId) {
+      let data = request.resource.data;
+      let prev = resource.data;
       let keys = data.diff(prev).affectedKeys();
-      let assigneeSame = !keys.hasAny(['assigneeId'])
-        || (!('assigneeId' in prev) && data.assigneeId == '');
-      let reviewerSame = !keys.hasAny(['reviewerId'])
-        || (!('reviewerId' in prev) && data.reviewerId == '');
       return !keys.hasAny(['id', 'boardId', 'ownerId', 'createdBy', 'createdAt'])
         && data.updatedAt == request.time
-        && isValidTaskChanges(data, keys)
         && (
-          !('reviewedBy' in data)
-          || data.reviewedBy == ''
-          || (('reviewedBy' in prev) && data.reviewedBy == prev.reviewedBy)
-          || data.reviewedBy == request.auth.uid
-        )
-        && (
-          !keys.hasAny(['columnId'])
-          || exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(data.columnId))
-        )
-        && (assigneeSame || isValidTaskPerson(boardId, prev.ownerId, data.assigneeId))
-        && (reviewerSame || isValidTaskPerson(boardId, prev.ownerId, data.reviewerId))
-        && (isAdmin() || canMemberOrOwnerUpdateTask(boardId, keys, assigneeSame, reviewerSame));
+          (isAdmin()
+            && isValidTaskMoveChanges(data, keys, boardId)
+            && isValidTaskEditChanges(data, keys)
+            && isValidTaskReviewChanges(data, keys)
+            && isValidTaskPlanningChanges(data, keys, boardId)
+            && isValidTaskPersonChange(boardId, prev, keys, data, 'assigneeId')
+            && isValidTaskPersonChange(boardId, prev, keys, data, 'reviewerId'))
+          || canMemberOrOwnerUpdateTask(boardId, data, prev, keys)
+        );
     }
 
-    function canMemberOrOwnerUpdateTask(boardId, keys, assigneeSame, reviewerSame) {
+    function canMemberOrOwnerUpdateTask(boardId, data, prev, keys) {
       let board = getBoard(boardId);
       let m = getMember(boardId, request.auth.uid);
       let isOwnerActor = board != null && board.data.ownerId == request.auth.uid;
@@ -304,18 +319,24 @@ service cloud.firestore {
       let canAssign = isOwnerActor || (m != null && memberCanAssign(m.data));
       return board != null
         && board.data.status == 'active'
-        && (assigneeSame || canAssign)
-        && (reviewerSame || canAssign)
+        && (canEdit || canAssign)
+        && isWhitelistedEmail()
         && (
-          (canEdit && (
-            keys.hasOnly(['columnId', 'position', 'placedOnColumnAt', 'updatedAt'])
-            || keys.hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'completedAt', 'placedOnColumnAt', 'assigneeId', 'links', 'milestones', 'notificationsEnabled', 'updatedAt'])
-            || keys.hasOnly(['reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
-          ))
-          || (canAssign && (
-            keys.hasOnly(['assigneeId', 'updatedAt'])
-            || keys.hasOnly(['reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
-          ))
+          (canEdit && keys.hasOnly(['columnId', 'position', 'placedOnColumnAt', 'updatedAt'])
+            && isValidTaskMoveChanges(data, keys, boardId))
+          || (canEdit && keys.hasOnly(['title', 'description', 'priority', 'tags', 'dueDate', 'completed', 'completedAt', 'placedOnColumnAt', 'assigneeId', 'links', 'milestones', 'notificationsEnabled', 'updatedAt'])
+            && (!personChanged(keys, 'assigneeId', data, prev) || canAssign)
+            && isValidTaskEditChanges(data, keys)
+            && isValidTaskPersonChange(boardId, prev, keys, data, 'assigneeId'))
+          || (canEdit && keys.hasOnly(['reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
+            && isValidTaskReviewChanges(data, keys))
+          || (canEdit && keys.hasOnly(['sprintId', 'storyPoints', 'updatedAt'])
+            && isValidTaskPlanningChanges(data, keys, boardId))
+          || (canAssign && keys.hasOnly(['assigneeId', 'updatedAt'])
+            && isValidTaskPersonChange(boardId, prev, keys, data, 'assigneeId'))
+          || (canAssign && keys.hasOnly(['reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
+            && isValidTaskReviewChanges(data, keys)
+            && isValidTaskPersonChange(boardId, prev, keys, data, 'reviewerId'))
         );
     }
 
@@ -614,45 +635,28 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // List fields are bounded by type and length. Rules cannot loop over a list, so the old
+    // full per-item checks covered just item [0], gave little real protection, and cost a
+    // large share of the 1,000-expression budget on big saves. The app sanitizes items on write and again on read
+    // (normalizeStoredTask in src/lib/kanbanService.ts).
     function isValidTags(tags) {
-      return tags is list
-        && tags.size() <= 5
-        && (tags.size() == 0 || (tags[0] is string && tags[0].size() >= 1 && tags[0].size() <= 24));
+      return tags is list && tags.size() <= 5;
     }
 
     function isValidDateString(val) {
       return val is string && val.size() <= 32 && val.matches('^(\\d{4}-\\d{2}-\\d{2})?$');
     }
 
-    function isValidTaskLinkItem(item) {
-      return item is map
-        && item.keys().hasAll(['label', 'url', 'kind'])
-        && item.keys().hasOnly(['label', 'url', 'kind'])
-        && item.label is string && item.label.size() >= 1 && item.label.size() <= 60
-        && item.url is string && item.url.size() >= 8 && item.url.size() <= 500
-        && item.url.matches('^https?://[^\\s]+$')
-        && item.kind in ['repo', 'file', 'doc', 'other'];
-    }
-
+    // Spec #15: keep a cheap scheme check on the first link. Later items are covered by the
+    // app's read-side sanitizer, which drops any link that is not http(s).
     function isValidTaskLinks(links) {
       return links is list
         && links.size() <= 8
-        && (links.size() == 0 || isValidTaskLinkItem(links[0]));
-    }
-
-    function isValidTaskMilestoneItem(item) {
-      return item is map
-        && item.keys().hasAll(['id', 'title', 'date'])
-        && item.keys().hasOnly(['id', 'title', 'date'])
-        && item.id is string && isValidId(item.id)
-        && item.title is string && item.title.size() >= 1 && item.title.size() <= 60
-        && item.date is string && item.date.size() == 10 && item.date.matches('^\\d{4}-\\d{2}-\\d{2}$');
+        && (links.size() == 0 || (links[0] is map && links[0].get('url', '').matches('^https?://[^\\s]+$')));
     }
 
     function isValidTaskMilestones(milestones) {
-      return milestones is list
-        && milestones.size() <= 8
-        && (milestones.size() == 0 || isValidTaskMilestoneItem(milestones[0]));
+      return milestones is list && milestones.size() <= 8;
     }
 
     // Used by task create only (updates validate just the changed fields). Checks that the
@@ -663,7 +667,6 @@ service cloud.firestore {
       return data.id == taskId
         && data.boardId == boardId
         && isValidId(data.columnId)
-        && data.ownerId is string
         && isValidOptionalId(data.assigneeId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.description is string && data.description.size() <= 2000
@@ -680,7 +683,33 @@ service cloud.firestore {
         && isValidOptionalId(data.get('reviewerId', ''))
         && data.get('reviewed', false) is bool
         && isValidDateString(data.get('reviewedAt', ''))
-        && isValidOptionalId(data.get('reviewedBy', ''));
+        && isValidOptionalId(data.get('reviewedBy', ''))
+        && isValidStoryPoints(data.get('storyPoints', 0));
+    }
+
+    // Story points: whole numbers 0-100 (0 = not estimated). The app offers 1, 2, 3, 5, 8, 13, 21.
+    function isValidStoryPoints(points) {
+      return points is int && points >= 0 && points <= 100;
+    }
+
+    // '' = backlog (no sprint); otherwise the sprint must exist on this board. (No separate id
+    // format check: only real sprint documents exist under that path.)
+    function isValidTaskSprintRef(boardId, sprintId) {
+      return sprintId == ''
+        || (sprintId is string && exists(/databases/$(database)/documents/boards/$(boardId)/sprints/$(sprintId)));
+    }
+
+    function isValidSprint(data, boardId, sprintId) {
+      return data.keys().hasAll(['id', 'boardId', 'ownerId', 'name', 'goal', 'startDate', 'endDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'boardId', 'ownerId', 'name', 'goal', 'startDate', 'endDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == sprintId
+        && data.boardId == boardId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.goal is string && data.goal.size() <= 300
+        && isValidDateString(data.startDate)
+        && isValidDateString(data.endDate)
+        && data.status in ['planned', 'active', 'closed']
+        && isValidId(data.createdBy);
     }
 
     function isValidSubtask(data, boardId, taskId, subtaskId) {
@@ -705,8 +734,23 @@ service cloud.firestore {
         && data.senderId is string && isValidId(data.senderId)
         && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && (!('mentions' in data) || (data.mentions is list && data.mentions.size() <= 10))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data, boardId, activityId) {
+      return data.keys().hasAll(['id', 'boardId', 'actorId', 'actorName', 'action', 'taskId', 'taskTitle', 'detail', 'createdAt'])
+        && data.keys().hasOnly(['id', 'boardId', 'actorId', 'actorName', 'action', 'taskId', 'taskTitle', 'detail', 'createdAt'])
+        && data.id == activityId
+        && data.boardId == boardId
+        && data.actorId == request.auth.uid
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.action in ['created', 'moved', 'edited', 'completed', 'reopened', 'assigned', 'reviewer_set', 'reviewed', 'unreviewed', 'deleted']
+        && isValidId(data.taskId)
+        && data.taskTitle is string && data.taskTitle.size() <= 140
+        && data.detail is string && data.detail.size() <= 200
+        && data.createdAt == request.time;
     }
 
     // -------------------------------------------------------------------------
@@ -1321,10 +1365,11 @@ service cloud.firestore {
           && isValidId(taskId)
           && canCreateTask(boardId, taskId);
 
-        allow update: if isAllowedWorkspaceUser()
+        // canUpdateTask checks admin / whitelist itself (once) to save expressions.
+        allow update: if isVerifiedUser()
           && isValidId(boardId)
           && isValidId(taskId)
-          && canUpdateTaskAuthorized(boardId);
+          && canUpdateTask(boardId);
 
         allow delete: if isAllowedWorkspaceUser()
           && isValidId(boardId)
@@ -1399,7 +1444,7 @@ service cloud.firestore {
           && isValidId(boardId)
           && isValidId(messageId)
           && incoming().keys().hasAll(['id', 'boardId', 'taskId', 'taskTitle', 'ownerId', 'senderId', 'senderName', 'text', 'createdAt', 'updatedAt'])
-          && incoming().keys().hasOnly(['id', 'boardId', 'taskId', 'taskTitle', 'ownerId', 'senderId', 'senderName', 'text', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['id', 'boardId', 'taskId', 'taskTitle', 'ownerId', 'senderId', 'senderName', 'text', 'mentions', 'createdAt', 'updatedAt'])
           && isValidTaskMessage(incoming(), boardId, messageId)
           && incoming().senderId == request.auth.uid
           && incoming().createdAt == request.time
@@ -1417,6 +1462,60 @@ service cloud.firestore {
           // Members who may delete tasks may also delete that task's chat (deleteTask removes
           // a task's messages before the task itself); everyone else only their own messages.
           && (isAdmin() || (isBoardActive(boardId) && (existing().senderId == request.auth.uid || canDeleteTasksOnBoard(boardId))));
+      }
+
+      // -----------------------------------------------------------------------
+      // Activity log: append-only record of task changes, written by the app
+      // after each change. actorId must be the caller; entries cannot be edited.
+      // Only the board owner or an admin can delete them (board cleanup).
+      // -----------------------------------------------------------------------
+      match /activity/{activityId} {
+        allow get, list: if isSignedIn() && isValidId(boardId) && canAccessBoard(boardId);
+
+        allow create: if isAllowedWorkspaceUser()
+          && isValidId(boardId)
+          && isValidId(activityId)
+          && isValidActivity(incoming(), boardId, activityId)
+          && (isAdmin() || (isBoardActive(boardId) && canAccessBoard(boardId)));
+
+        allow update: if false;
+
+        allow delete: if isAllowedWorkspaceUser()
+          && isValidId(boardId)
+          && (isAdmin() || isBoardOwner(boardId));
+      }
+
+      // -----------------------------------------------------------------------
+      // Sprints: time-boxed iterations. Board managers (canManageColumns) plan
+      // them; everyone with board access can see them. Tasks point at a sprint
+      // through task.sprintId.
+      // -----------------------------------------------------------------------
+      match /sprints/{sprintId} {
+        allow get, list: if isSignedIn() && isValidId(boardId) && canAccessBoard(boardId);
+
+        allow create: if isAllowedWorkspaceUser()
+          && isValidId(boardId)
+          && isValidId(sprintId)
+          && isValidSprint(incoming(), boardId, sprintId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().ownerId == getBoard(boardId).data.ownerId
+          && (isAdmin() || (isBoardActive(boardId) && canManageColumnsOnBoard(boardId)));
+
+        allow update: if isAllowedWorkspaceUser()
+          && isValidId(boardId)
+          && isValidId(sprintId)
+          && isValidSprint(incoming(), boardId, sprintId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isAdmin() || (isBoardActive(boardId) && canManageColumnsOnBoard(boardId)));
+
+        allow delete: if isAllowedWorkspaceUser()
+          && isValidId(boardId)
+          && (isAdmin() || isBoardOwner(boardId) || (isBoardActive(boardId) && canManageColumnsOnBoard(boardId)));
       }
     }
   }
