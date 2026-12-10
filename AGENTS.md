@@ -178,6 +178,14 @@ Check that it is green before the owner merges.
    `security_spec.md` in the same change, or the write will be denied in
    production.
 
+## Board background images
+
+Keep files in `src/assets/backgrounds/` small: WebP, about 1920px wide, quality
+around 80 (roughly 300 KB instead of 6 MB PNGs). Converting an already-registered
+background to another format is safe if the file name stays the same:
+`canonicalBundledPath()` in `src/lib/boardBackgrounds.ts` maps the stored
+`.png`/`.jpg` path to the new file, so no Firestore data needs to change.
+
 ## Things the app enforces, not the rules
 
 There is no server, so some behavior lives only in the browser. Keep it in mind

@@ -57,6 +57,22 @@ export function getBundledBackgroundAssets(): BundledBackgroundAsset[] {
     .sort((a, b) => a.suggestedLabel.localeCompare(b.suggestedLabel));
 }
 
+/**
+ * Maps a stored bundled path to the file that is actually in the build. Backgrounds
+ * registered as .png/.jpg keep working after the file is converted to another format
+ * (for example .webp) with the same name, so no Firestore data has to change.
+ */
+export function canonicalBundledPath(raw: string): string {
+  const trimmed = raw.trim();
+  if (!isValidBundledBackgroundPath(trimmed) || bundledImageModules[trimmed]) return trimmed;
+  const stem = trimmed.replace(/\.[a-z]+$/i, '');
+  for (const ext of ['webp', 'avif', 'jpg', 'jpeg', 'png', 'svg']) {
+    const candidate = `${stem}.${ext}`;
+    if (bundledImageModules[candidate]) return candidate;
+  }
+  return trimmed;
+}
+
 export function isValidBundledBackgroundPath(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > LIMITS.BOARD_BG_URL_MAX) return false;
@@ -106,7 +122,7 @@ export function resolveSafeBoardBackgroundUrl(raw: string | undefined): string |
   const trimmed = (raw ?? '').trim();
   if (!trimmed || trimmed.length > LIMITS.BOARD_BG_URL_MAX) return null;
   if (isValidBundledBackgroundPath(trimmed)) {
-    const bundled = bundledImageModules[trimmed];
+    const bundled = bundledImageModules[canonicalBundledPath(trimmed)];
     return typeof bundled === 'string' && bundled ? bundled : trimmed;
   }
   if (!/^https?:\/\/[^\s]+$/i.test(trimmed)) return null;
