@@ -52,6 +52,7 @@ import { buildTaskNotifications } from './lib/notifications';
 import { getMentionsSeenAt, mentionsOf } from './lib/mentions';
 import { buildBlockedAlerts, getBlockedSeenAt } from './lib/blocked';
 import { BlockedStrip } from './components/BlockedStrip';
+import { checkPrereqGate } from './lib/prerequisites';
 import { sprintProgress } from './lib/sprints';
 import { resolveSafeBoardBackgroundUrl } from './lib/boardBackgrounds';
 import { auth } from './lib/firebase';
@@ -362,7 +363,10 @@ function WorkspaceApp() {
     taskId: string;
     taskTitle: string;
     targetColumnTitle: string;
-    reason: 'move' | 'automove';
+    reason: 'move' | 'automove' | 'prereq';
+    /** Prerequisite gate: how many tasks it waits on, and a manager override. */
+    waitingCount?: number;
+    override?: () => Promise<void>;
   } | null>(null);
 
   useEffect(() => {
@@ -1104,6 +1108,9 @@ function WorkspaceApp() {
     setDropTarget((prev) => (prev?.columnId === columnId ? null : prev));
   };
 
+  const boardTaskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  const canOverridePrereqGate = isAdmin || effectivePermissions.canManageColumns;
+
   const handleDropOnColumn = async (
     e: DragEvent<HTMLElement>,
     targetColumnId: string,
@@ -1137,30 +1144,50 @@ function WorkspaceApp() {
       return;
     }
 
-    const colTasks = tasks
-      .filter((t) => t.columnId === targetColumnId && t.id !== taskToMove.id)
-      .sort((a, b) => a.position - b.position);
-
-    let adjustedIndex = insertIndex;
-    if (taskToMove.columnId === targetColumnId) {
-      const origColTasks = tasks
-        .filter((t) => t.columnId === targetColumnId)
+    const runMove = async () => {
+      const colTasks = tasks
+        .filter((t) => t.columnId === targetColumnId && t.id !== taskToMove.id)
         .sort((a, b) => a.position - b.position);
-      const origIdx = origColTasks.findIndex((t) => t.id === taskToMove.id);
-      if (origIdx !== -1 && origIdx < insertIndex) {
-        adjustedIndex = Math.max(0, insertIndex - 1);
+
+      let adjustedIndex = insertIndex;
+      if (taskToMove.columnId === targetColumnId) {
+        const origColTasks = tasks
+          .filter((t) => t.columnId === targetColumnId)
+          .sort((a, b) => a.position - b.position);
+        const origIdx = origColTasks.findIndex((t) => t.id === taskToMove.id);
+        if (origIdx !== -1 && origIdx < insertIndex) {
+          adjustedIndex = Math.max(0, insertIndex - 1);
+        }
+      }
+
+      const nextPosition = computeInsertPosition(colTasks, adjustedIndex);
+      await moveTask(
+        activeBoardId,
+        taskToMove.id,
+        targetColumnId,
+        nextPosition,
+        taskToMove.columnId !== targetColumnId,
+        taskToMove.title
+      );
+    };
+
+    if (activeBoard && targetColumn) {
+      const gateCheck = checkPrereqGate(taskToMove, targetColumnId, activeBoard, columns, boardTaskById);
+      if (!gateCheck.allowed) {
+        setReviewBlockToast({
+          id: `${taskToMove.id}-${Date.now()}`,
+          taskId: taskToMove.id,
+          taskTitle: taskToMove.title,
+          targetColumnTitle: targetColumn.title,
+          reason: 'prereq',
+          waitingCount: gateCheck.waitingOn.length,
+          override: canOverridePrereqGate ? runMove : undefined,
+        });
+        return;
       }
     }
 
-    const nextPosition = computeInsertPosition(colTasks, adjustedIndex);
-    await moveTask(
-      activeBoardId,
-      taskToMove.id,
-      targetColumnId,
-      nextPosition,
-      taskToMove.columnId !== targetColumnId,
-      taskToMove.title
-    );
+    await runMove();
   };
 
   const handleToggleSubtask = async (
@@ -1201,6 +1228,19 @@ function WorkspaceApp() {
         taskTitle: task.title,
         targetColumnTitle: targetColumn.title,
         reason: 'automove',
+      });
+      return;
+    }
+
+    const autoGate = checkPrereqGate(task, targetColumn.id, activeBoard, columns, boardTaskById);
+    if (!autoGate.allowed) {
+      setReviewBlockToast({
+        id: `${task.id}-${Date.now()}`,
+        taskId: task.id,
+        taskTitle: task.title,
+        targetColumnTitle: targetColumn.title,
+        reason: 'prereq',
+        waitingCount: autoGate.waitingOn.length,
       });
       return;
     }
@@ -1982,6 +2022,11 @@ function WorkspaceApp() {
                         isColumnReviewGated(col) &&
                         !draggedTask.reviewed
                     )}
+                    isPrereqLockedDrop={Boolean(
+                      draggedTask &&
+                        !checkPrereqGate(draggedTask, col.id, activeBoard, columns, boardTaskById).allowed
+                    )}
+                    isPrereqGate={activeBoard.prereqGateColumnId === col.id}
                     onDragStartTask={handleDragStartTask}
                     onDragEndTask={handleDragEndTask}
                     onDragOverColumn={handleDragOverColumn}
@@ -2235,6 +2280,7 @@ function WorkspaceApp() {
       {editingColumn && activeBoard && (
         <ColumnSettingsModal
           boardId={activeBoard.id}
+          prereqGateColumnId={activeBoard.prereqGateColumnId ?? ''}
           column={editingColumn}
           columns={columns}
           allTasks={tasks}
@@ -2290,12 +2336,16 @@ function WorkspaceApp() {
             <ShieldAlert className="w-4 h-4 text-amber-400 dark:text-amber-600 shrink-0 mt-0.5" />
             <div className="min-w-0">
               <p className="font-medium truncate">
-                {reviewBlockToast.reason === 'automove'
-                  ? `Checklist done for "${reviewBlockToast.taskTitle}"`
-                  : `"${reviewBlockToast.taskTitle}" needs review first`}
+                {reviewBlockToast.reason === 'prereq'
+                  ? `"${reviewBlockToast.taskTitle}" is waiting on ${reviewBlockToast.waitingCount ?? 0} task${reviewBlockToast.waitingCount === 1 ? '' : 's'}`
+                  : reviewBlockToast.reason === 'automove'
+                    ? `Checklist done for "${reviewBlockToast.taskTitle}"`
+                    : `"${reviewBlockToast.taskTitle}" needs review first`}
               </p>
               <p className="text-slate-300 dark:text-slate-600 mt-0.5">
-                Mark this task as Reviewed before moving to{' '}
+                {reviewBlockToast.reason === 'prereq'
+                  ? 'Finish its prerequisites before moving it to '
+                  : 'Mark this task as Reviewed before moving to '}
                 <span className="font-medium text-white dark:text-slate-950">
                   {reviewBlockToast.targetColumnTitle}
                 </span>
@@ -2315,6 +2365,20 @@ function WorkspaceApp() {
             >
               Open Task
             </button>
+            {reviewBlockToast.override && (
+              <button
+                type="button"
+                onClick={() => {
+                  const run = reviewBlockToast.override;
+                  setReviewBlockToast(null);
+                  void run?.();
+                }}
+                title="Board Manager / teacher override"
+                className="px-2.5 py-1.5 text-xs font-semibold border border-amber-500 text-amber-300 dark:text-amber-700 hover:bg-amber-500/20 rounded-lg transition-colors whitespace-nowrap"
+              >
+                Move anyway
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setReviewBlockToast(null)}

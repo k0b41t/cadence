@@ -14,6 +14,7 @@ import {
   deleteColumnAndHandleTasks,
   reorderColumn,
   sanitizeColumnColorRules,
+  setBoardPrereqGate,
   updateColumnDetails,
 } from '../lib/kanbanService';
 import {
@@ -28,6 +29,8 @@ import { RgbPalettePicker } from './RgbPalettePicker';
 
 interface ColumnSettingsModalProps {
   boardId: string;
+  /** The board's current prerequisite gate column ('' = none). */
+  prereqGateColumnId?: string;
   column: Column;
   columns: Column[];
   allTasks: Task[];
@@ -36,11 +39,16 @@ interface ColumnSettingsModalProps {
 
 export function ColumnSettingsModal({
   boardId,
+  prereqGateColumnId = '',
   column,
   columns,
   allTasks,
   onClose,
 }: ColumnSettingsModalProps) {
+  const isGateNow = prereqGateColumnId === column.id;
+  const [isPrereqGate, setIsPrereqGate] = useState<boolean>(isGateNow);
+  const otherGateTitle =
+    prereqGateColumnId && !isGateNow ? columns.find((c) => c.id === prereqGateColumnId)?.title : undefined;
   const [title, setTitle] = useState(column.title);
   const [wipLimit, setWipLimit] = useState(String(column.wipLimit));
   const [colorRules, setColorRules] = useState<ColumnColorRule[]>(() =>
@@ -134,6 +142,9 @@ export function ColumnSettingsModal({
         autoMoveTargetColumnId,
         requireReviewBeforeMove,
       });
+      if (isPrereqGate !== isGateNow) {
+        await setBoardPrereqGate(boardId, isPrereqGate ? column.id : '');
+      }
       onClose();
     } finally {
       setSubmitting(false);
@@ -428,6 +439,27 @@ export function ColumnSettingsModal({
                   </span>
                   <span className="block text-[11px] text-slate-500 dark:text-slate-400">
                     Blocks dragging, editing, or auto-moving unreviewed tasks into this column (enabled by default for Done columns).
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800/70">
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isPrereqGate}
+                  onChange={(e) => setIsPrereqGate(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 dark:border-slate-600 text-amber-600 focus:ring-amber-600"
+                />
+                <span className="space-y-0.5">
+                  <span className="block text-xs font-medium text-slate-800 dark:text-slate-200">
+                    Prerequisite gate: lock this column until prerequisites are done
+                  </span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                    Tasks waiting on unfinished prerequisites can&apos;t move into this column or any column after it. One
+                    gate per board; Board Managers and teachers can override.
+                    {otherGateTitle && isPrereqGate && ` This replaces the current gate on ${otherGateTitle}.`}
                   </span>
                 </span>
               </label>
