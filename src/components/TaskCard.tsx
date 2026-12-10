@@ -187,6 +187,7 @@ export function TaskCard({
           onClick(task);
         }
       }}
+      data-blocked={isBlocked ? 'true' : undefined}
       className={`cadence-task-card group bg-white dark:bg-slate-900 border rounded-lg p-3 text-left transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
         isBlocked
           ? 'border-red-400 dark:border-red-700 ring-1 ring-red-400/60 dark:ring-red-700/60 bg-red-50/60 dark:bg-red-950/20'

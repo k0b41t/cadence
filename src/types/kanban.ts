@@ -362,6 +362,8 @@ export interface UserProfile {
   activeBoardId?: string;
   boardOrder?: string[];
   theme: ThemeMode;
+  /** UI Effect (glass, neon, ...) layered over the color theme; missing means 'none'. */
+  effect?: import('../lib/themeEffects').UiEffect;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }

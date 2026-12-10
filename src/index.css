@@ -121,6 +121,197 @@
       transparent
     );
   }
+
+  /* ---------------------------------------------------------------------
+     UI Effects (src/lib/themeEffects.ts): html[data-cadence-effect].
+     A finish on top of any color theme. Rims and glows follow the accent
+     (--color-blue-400/600). Blur is limited to board lanes and the modal
+     backdrop, never per card, so it stays smooth on Chromebooks.
+     --------------------------------------------------------------------- */
+
+  /* Glass: thin rim light, top sheen, frosted see-through lanes. */
+  html[data-cadence-effect='glass'] {
+    --fx-rim: color-mix(in srgb, var(--color-blue-400, #60a5fa) 45%, rgb(255 255 255 / 0.5));
+    --fx-glow: color-mix(in srgb, var(--color-blue-400, #60a5fa) 50%, transparent);
+    --fx-sheen: rgb(255 255 255 / 0.75);
+    --fx-depth: rgb(15 23 42 / 0.18);
+  }
+
+  html.dark[data-cadence-effect='glass'] {
+    --fx-rim: color-mix(in srgb, var(--color-blue-400, #60a5fa) 38%, rgb(255 255 255 / 0.08));
+    --fx-glow: color-mix(in srgb, var(--color-blue-400, #60a5fa) 55%, transparent);
+    --fx-sheen: rgb(255 255 255 / 0.08);
+    --fx-depth: rgb(0 0 0 / 0.85);
+  }
+
+  html[data-cadence-effect='glass'] .cadence-kanban-column {
+    border-color: color-mix(in srgb, var(--fx-rim) 45%, transparent);
+    box-shadow:
+      inset 0 1px 0 var(--fx-sheen),
+      0 18px 40px -24px var(--fx-depth);
+  }
+
+  html[data-cadence-effect='glass'] .cadence-task-card:not([data-blocked='true']) {
+    border-color: var(--fx-rim);
+    box-shadow:
+      inset 0 1px 0 var(--fx-sheen),
+      0 10px 24px -14px var(--fx-depth);
+  }
+
+  html[data-cadence-effect='glass'] .cadence-task-card:not([data-blocked='true']):hover {
+    border-color: var(--color-blue-400, #60a5fa);
+    box-shadow:
+      inset 0 1px 0 var(--fx-sheen),
+      0 0 0 1px var(--fx-glow),
+      0 0 22px -6px var(--fx-glow);
+  }
+
+  html[data-cadence-effect='glass'] .cadence-sidebar {
+    background-image: linear-gradient(180deg, var(--fx-sheen), transparent 35%);
+    box-shadow: inset -1px 0 0 var(--fx-rim);
+  }
+
+  html[data-cadence-effect='glass'] .cadence-app-header {
+    background-image: linear-gradient(180deg, var(--fx-sheen), transparent);
+    box-shadow: inset 0 -1px 0 var(--fx-rim);
+  }
+
+  html[data-cadence-effect='glass'] [role='dialog'] {
+    box-shadow:
+      inset 0 1px 0 var(--fx-sheen),
+      0 0 0 1px var(--fx-rim),
+      0 30px 60px -24px var(--fx-depth);
+  }
+
+  html[data-cadence-effect='glass'] .fixed.inset-0:has(> [role='dialog']) {
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+
+  /* With see-through surfaces on, frost the lanes so card text stays readable
+     over busy art. Only the lane blurs: a card's own backdrop-filter would
+     only see the lane behind it, not the image. */
+  html[data-cadence-effect='glass'] .board-translucent-surfaces .cadence-kanban-column {
+    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: blur(10px) saturate(140%);
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    html[data-cadence-effect='glass'] .board-translucent-surfaces .cadence-kanban-column,
+    html[data-cadence-effect='glass'] .fixed.inset-0:has(> [role='dialog']) {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  /* Neon: glowing outlines, buttons and focus rings in the accent color. */
+  html[data-cadence-effect='neon'] {
+    --fx-neon: var(--color-blue-500, #3b82f6);
+  }
+
+  html.dark[data-cadence-effect='neon'] {
+    --fx-neon: var(--color-blue-400, #60a5fa);
+  }
+
+  html[data-cadence-effect='neon'] .cadence-kanban-column {
+    border-color: color-mix(in srgb, var(--fx-neon) 40%, transparent);
+    box-shadow: 0 0 28px -14px color-mix(in srgb, var(--fx-neon) 60%, transparent);
+  }
+
+  html[data-cadence-effect='neon'] .cadence-task-card:not([data-blocked='true']) {
+    border-color: color-mix(in srgb, var(--fx-neon) 70%, transparent);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--fx-neon) 20%, transparent),
+      0 0 14px -5px color-mix(in srgb, var(--fx-neon) 70%, transparent);
+  }
+
+  html[data-cadence-effect='neon'] .cadence-task-card:not([data-blocked='true']):hover {
+    border-color: var(--fx-neon);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--fx-neon) 45%, transparent),
+      0 0 22px -4px color-mix(in srgb, var(--fx-neon) 85%, transparent);
+  }
+
+  html[data-cadence-effect='neon'] .bg-blue-600 {
+    box-shadow: 0 0 16px -3px color-mix(in srgb, var(--fx-neon) 80%, transparent);
+  }
+
+  html[data-cadence-effect='neon'] :focus-visible {
+    outline-color: var(--fx-neon);
+    box-shadow: 0 0 14px -2px var(--fx-neon);
+  }
+
+  html[data-cadence-effect='neon'] .cadence-sidebar {
+    box-shadow: inset -1px 0 0 color-mix(in srgb, var(--fx-neon) 55%, transparent);
+  }
+
+  html[data-cadence-effect='neon'] .cadence-app-header {
+    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--fx-neon) 55%, transparent);
+  }
+
+  html[data-cadence-effect='neon'] [role='dialog'] {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--fx-neon) 55%, transparent),
+      0 0 40px -10px color-mix(in srgb, var(--fx-neon) 60%, transparent);
+  }
+
+  /* Grain: one static, tiled noise layer over the app. Clicks pass through. */
+  html[data-cadence-effect='grain'] body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: none;
+    opacity: 0.06;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 160px 160px;
+  }
+
+  html.dark[data-cadence-effect='grain'] body::after {
+    opacity: 0.09;
+  }
+
+  /* Matte: flat, no shadows or blur. Also the light option for slow laptops. */
+  html[data-cadence-effect='matte'] *,
+  html[data-cadence-effect='matte'] *::before,
+  html[data-cadence-effect='matte'] *::after {
+    box-shadow: none !important;
+    text-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  /* Effect previews in Appearance settings (always shown, whatever is active). */
+  .cadence-effect-swatch[data-effect-swatch='glass'] {
+    background-image: linear-gradient(135deg, var(--color-blue-600, #2563eb), #0b0b10 70%);
+  }
+
+  .cadence-effect-swatch[data-effect-swatch='glass'] .cadence-effect-swatch-card {
+    background-color: rgb(255 255 255 / 0.12);
+    border-color: rgb(255 255 255 / 0.35);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+  }
+
+  .cadence-effect-swatch[data-effect-swatch='neon'] {
+    background-color: #07070c;
+  }
+
+  .cadence-effect-swatch[data-effect-swatch='neon'] .cadence-effect-swatch-card {
+    background-color: #0b0b12;
+    border-color: var(--color-blue-400, #60a5fa);
+    box-shadow: 0 0 14px -2px var(--color-blue-400, #60a5fa);
+  }
+
+  .cadence-effect-swatch[data-effect-swatch='grain'] {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 80px 80px;
+  }
+
+  .cadence-effect-swatch[data-effect-swatch='matte'] .cadence-effect-swatch-card {
+    border-color: transparent;
+  }
 }
 
 .tabular-nums {

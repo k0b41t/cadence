@@ -152,6 +152,32 @@ export const PALETTE_PRESETS: PalettePreset[] = [
       },
     },
   },
+  {
+    id: 'black-glass',
+    name: 'Black Glass',
+    description:
+      'Obsidian glass with frosted board lanes and thin neon rim light (dark mode); smoked silver in light mode',
+    palettes: {
+      light: {
+        canvasBg: '#eef0f4',
+        surfaceBg: '#ffffff',
+        subtleBg: '#e3e6ec',
+        borderColor: '#cfd3dc',
+        textPrimary: '#0b0b10',
+        textMuted: '#5a6072',
+        accent: '#5b4cf0',
+      },
+      dark: {
+        canvasBg: '#050507',
+        surfaceBg: '#0b0b10',
+        subtleBg: '#15151d',
+        borderColor: '#262633',
+        textPrimary: '#f4f5fa',
+        textMuted: '#9ca3b8',
+        accent: '#6d5dfc',
+      },
+    },
+  },
 ];
 
 const HEX_REGEX = /^#[0-9a-fA-F]{6}$/;

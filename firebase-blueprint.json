@@ -216,6 +216,11 @@
           "description": "Preferred UI color theme.",
           "enum": ["light", "dark"]
         },
+        "effect": {
+          "type": "string",
+          "description": "Optional UI Effect layered over the color theme.",
+          "enum": ["none", "glass", "neon", "grain", "matte"]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

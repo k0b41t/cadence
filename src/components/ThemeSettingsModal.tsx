@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Moon, Palette, RotateCcw, Sun, Type, X } from 'lucide-react';
+import { Moon, Palette, RotateCcw, Sparkles, Sun, Type, X } from 'lucide-react';
 import {
   areFontsDefault,
   BODY_TRACKING_MAX,
@@ -20,6 +20,7 @@ import {
   type AppColorPalettes,
   type ModeColorPalette,
 } from '../lib/themePalette';
+import { EFFECT_OPTIONS, type UiEffect } from '../lib/themeEffects';
 import type { ThemeMode } from '../types/kanban';
 
 interface ThemeSettingsModalProps {
@@ -28,6 +29,8 @@ interface ThemeSettingsModalProps {
   fonts: FontPreferences;
   onChangePalettes: (next: AppColorPalettes) => void;
   onChangeFonts: (next: FontPreferences) => void;
+  effect: UiEffect;
+  onChangeEffect: (next: UiEffect) => void;
   onSwitchTheme: (mode: ThemeMode) => void;
   onClose: () => void;
 }
@@ -80,10 +83,12 @@ export function ThemeSettingsModal({
   fonts,
   onChangePalettes,
   onChangeFonts,
+  effect,
+  onChangeEffect,
   onSwitchTheme,
   onClose,
 }: ThemeSettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<'colors' | 'fonts'>('colors');
+  const [activeTab, setActiveTab] = useState<'colors' | 'fonts' | 'effects'>('colors');
   const [editingMode, setEditingMode] = useState<ThemeMode>(activeTheme);
   const [fontTarget, setFontTarget] = useState<'display' | 'body' | 'both'>('both');
   const [hexDrafts, setHexDrafts] = useState<Record<string, string>>({});
@@ -268,6 +273,20 @@ export function ThemeSettingsModal({
               <Type className="w-3.5 h-3.5" />
               <span>Fonts</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'effects'}
+              onClick={() => setActiveTab('effects')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                activeTab === 'effects'
+                  ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Effects</span>
+            </button>
           </div>
 
           <div
@@ -324,7 +343,7 @@ export function ThemeSettingsModal({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {PALETTE_PRESETS.map((preset) => {
                   const modeView = preset.palettes[editingMode];
                   const isActive =
@@ -369,7 +388,53 @@ export function ThemeSettingsModal({
             </div>
           )}
 
+          {activeTab === 'effects' && (
+            <div className="space-y-3">
+              <div>
+                <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">Effects</div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  A finish on top of any color theme. Saved to your account, so it follows you to any device.
+                </p>
+              </div>
+              <div role="radiogroup" aria-label="UI effect" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {EFFECT_OPTIONS.map((option) => {
+                  const active = effect === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => onChangeEffect(option.id)}
+                      className={`cadence-effect-option p-3 rounded-xl border text-left transition-colors space-y-2 ${
+                        active
+                          ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
+                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-slate-50/60 dark:bg-slate-950/40'
+                      }`}
+                    >
+                      <div
+                        data-effect-swatch={option.id}
+                        className="cadence-effect-swatch h-14 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center"
+                      >
+                        <span className="cadence-effect-swatch-card w-2/3 h-7 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900" />
+                      </div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{option.name}</div>
+                      <div className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                        {option.description}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Glass looks best on boards with see-through cards (Board background settings). If your
+                device has &ldquo;reduce transparency&rdquo; on, Glass skips the blur.
+              </p>
+            </div>
+          )}
+
           {/* 2-Column Active Editor + Live Preview */}
+          {activeTab !== 'effects' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {activeTab === 'colors' ? (
               <div className="lg:col-span-7 divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
@@ -734,13 +799,14 @@ export function ThemeSettingsModal({
               </div>
             </div>
           </div>
+          )}
         </div>
 
         {/* Footer */}
         <div className="px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-900 shrink-0">
           <div className="flex items-center gap-3">
             <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Preferences are stored locally on this machine.
+              Colors and fonts are stored on this device. Effects follow your account.
             </span>
             {!isAllDefault && (
               <button
