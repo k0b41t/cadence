@@ -9,23 +9,41 @@ export type BoardRole = BuiltInBoardRole | 'custom';
 export const ID_REGEX = /^[a-zA-Z0-9_\-]+$/;
 export const CODE_REGEX = /^[A-Z0-9]{8}$/;
 
-export const BOOTSTRAP_ADMIN_EMAIL = 'btuttle@orangeusd.org';
-export const BOOTSTRAP_ADMIN_EMAILS = [
-  'btuttle@orangeusd.org',
-] as const;
+// School-specific values come from .env.local (see .env.example) so the public
+// repo holds no personal or school details. firestore.rules gets the same values
+// at deploy time via scripts/build-rules.mjs.
+const envAdminEmail = String(import.meta.env.VITE_BOOTSTRAP_ADMIN_EMAIL ?? '').trim().toLowerCase();
+const envSchoolDomain = String(import.meta.env.VITE_SCHOOL_DOMAIN ?? '')
+  .trim()
+  .toLowerCase()
+  .replace(/^@/, '');
 
-export const ALLOWED_SELF_JOIN_DOMAIN = 'orangeusd.org';
+if (!envAdminEmail || !envSchoolDomain) {
+  console.warn(
+    '[cadence] VITE_BOOTSTRAP_ADMIN_EMAIL and/or VITE_SCHOOL_DOMAIN are not set. ' +
+      'Admin and self-join features stay off until you add them to .env.local.'
+  );
+}
+
+export const BOOTSTRAP_ADMIN_EMAIL = envAdminEmail;
+export const BOOTSTRAP_ADMIN_EMAILS: readonly string[] = envAdminEmail ? [envAdminEmail] : [];
+
+export const ALLOWED_SELF_JOIN_DOMAIN = envSchoolDomain;
+/** Domain to show in input placeholders and help text. */
+export const DISPLAY_SCHOOL_DOMAIN = envSchoolDomain || 'school.example';
 
 export function isBootstrapAdminEmail(email: string | null | undefined): boolean {
   if (!email) return false;
   const normalized = email.trim().toLowerCase();
-  return (BOOTSTRAP_ADMIN_EMAILS as readonly string[]).includes(normalized);
+  return BOOTSTRAP_ADMIN_EMAILS.includes(normalized);
 }
 
 export function isAllowedDomainEmail(email: string | null | undefined): boolean {
   if (!email) return false;
+  if (!ALLOWED_SELF_JOIN_DOMAIN) return false;
   const normalized = email.trim().toLowerCase();
-  return /^[^\s@/]+@orangeusd\.org$/.test(normalized);
+  const at = normalized.lastIndexOf('@');
+  return at > 0 && !/[\s/]/.test(normalized) && normalized.slice(at + 1) === ALLOWED_SELF_JOIN_DOMAIN && normalized.indexOf('@') === at;
 }
 
 export const LIMITS = {

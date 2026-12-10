@@ -3,7 +3,7 @@
 ## 1. Data Invariants
 
 1. **Identity & Email Verification**: All writes require `request.auth != null` and `request.auth.token.email_verified == true`.
-2. **Global Admins**: Global administrators are verified via `isAdmin()`, which checks `request.auth.token.email_verified == true` alongside either the bootstrapped runtime admin email (`btuttle@orangeusd.org`) or a trusted `/admins/{uid}` document. Admins have full access to all boards and utilities across the workspace.
+2. **Global Admins**: Global administrators are verified via `isAdmin()`, which checks `request.auth.token.email_verified == true` alongside either the bootstrapped runtime admin email (`VITE_BOOTSTRAP_ADMIN_EMAIL` in `.env.local`, written into the deployed rules by `scripts/build-rules.mjs`) or a trusted `/admins/{uid}` document. Admins have full access to all boards and utilities across the workspace.
 3. **PII Isolation & Safe Collaboration Lookup**: User emails are strictly isolated in `/users/{userId}/private/info`. Collaboration lookup uses `/emailLookup/{sha256(email)}` with `allow list: if false;` and zero plaintext email fields.
 4. **Master Gate & Granular Board Permissions**:
    - The Board (`/boards/{boardId}`) is the ownership anchor (`ownerId`).
@@ -22,7 +22,7 @@
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 
-1. **Admin Email Spoofing**: User signs in with `email: "btuttle@orangeusd.org"` and `email_verified: false` and attempts to list `/boards` or read another user's board. -> `PERMISSION_DENIED`
+1. **Admin Email Spoofing**: User signs in with `email: "<bootstrap admin email>"` and `email_verified: false` and attempts to list `/boards` or read another user's board. -> `PERMISSION_DENIED`
 2. **Self-Assigned Global Admin**: Non-admin User B attempts to create `/admins/{uid_B}` to escalate to global admin. -> `PERMISSION_DENIED`
 3. **Self-Assigned Board Membership**: Non-member User B attempts to create `/boards/board_1/members/{uid_B}` with `canManageColumns: true` without an invite or owner grant. -> `PERMISSION_DENIED`
 4. **Invite Privilege Escalation**: User B redeems a `viewer` invite (`canCreateTasks: false`) while submitting `canCreateTasks: true` in `/boards/board_1/members/{uid_B}`. -> `PERMISSION_DENIED`

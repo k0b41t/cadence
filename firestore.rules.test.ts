@@ -5,6 +5,7 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import fs from 'node:fs';
+import { renderRules } from './scripts/rules-template.mjs';
 import {
   collection,
   deleteDoc,
@@ -21,23 +22,28 @@ import {
 
 let testEnv: RulesTestEnvironment;
 
-const ADMIN = { uid: 'admin_1', email: 'btuttle@orangeusd.org', email_verified: true };
-const ADMIN_ALT = { uid: 'admin_2', email: 'co_admin@orangeusd.org', email_verified: true };
-const STUDENT_PERSONAL = { uid: 'student_personal', email: 'tuttle1114@gmail.com', email_verified: true };
-const SPOOF_ADMIN = { uid: 'spoof_1', email: 'btuttle@orangeusd.org', email_verified: false };
+const ADMIN = { uid: 'admin_1', email: 'teacher@school.example', email_verified: true };
+const ADMIN_ALT = { uid: 'admin_2', email: 'co_admin@school.example', email_verified: true };
+const STUDENT_PERSONAL = { uid: 'student_personal', email: 'student.personal@gmail.example', email_verified: true };
+const SPOOF_ADMIN = { uid: 'spoof_1', email: 'teacher@school.example', email_verified: false };
 const CREATOR = { uid: 'creator_a', email: 'creator@example.com', email_verified: true };
 const MEMBER_VIEWER = { uid: 'viewer_b', email: 'viewer@example.com', email_verified: true };
 const MEMBER_CONTRIB = { uid: 'contrib_c', email: 'contrib@example.com', email_verified: true };
 const MEMBER_MANAGER = { uid: 'manager_m', email: 'manager@example.com', email_verified: true };
 const OUTSIDER = { uid: 'outsider_d', email: 'outsider@example.com', email_verified: true };
 const UNWHITELISTED_EXTERNAL = { uid: 'blocked_ext', email: 'blocked@example.com', email_verified: true };
-const UNWHITELISTED_DOMAIN = { uid: 'blocked_org', email: 'student_new@orangeusd.org', email_verified: true };
+const UNWHITELISTED_DOMAIN = { uid: 'blocked_org', email: 'student_new@school.example', email_verified: true };
 
 async function runTests() {
   testEnv = await initializeTestEnvironment({
     projectId: 'cadence-rbac-test',
     firestore: {
-      rules: fs.readFileSync('firestore.rules', 'utf8'),
+      // Fill the template placeholders with test values, the same way
+      // scripts/build-rules.mjs does for deploys.
+      rules: renderRules(fs.readFileSync('firestore.rules', 'utf8'), {
+        adminEmail: 'teacher@school.example',
+        domain: 'school.example',
+      }),
     },
   });
 
@@ -595,8 +601,8 @@ async function runTests() {
   );
   await assertSucceeds(deleteDoc(doc(dbAdminAlt, 'whitelist', 'external_guest@partner.org')));
   await assertSucceeds(
-    setDoc(doc(dbAdmin, 'whitelist', 'student1@orangeusd.org'), {
-      email: 'student1@orangeusd.org',
+    setDoc(doc(dbAdmin, 'whitelist', 'student1@school.example'), {
+      email: 'student1@school.example',
       label: 'Period 2',
       active: true,
       canCreateBoards: false,
@@ -606,20 +612,20 @@ async function runTests() {
     })
   );
   await assertSucceeds(
-    updateDoc(doc(dbAdmin, 'whitelist', 'student1@orangeusd.org'), {
+    updateDoc(doc(dbAdmin, 'whitelist', 'student1@school.example'), {
       canCreateBoards: true,
       updatedAt: serverTimestamp(),
     })
   );
   await assertSucceeds(
-    updateDoc(doc(dbAdmin, 'whitelist', 'student1@orangeusd.org'), {
+    updateDoc(doc(dbAdmin, 'whitelist', 'student1@school.example'), {
       label: 'Period 3',
       active: false,
       canCreateBoards: false,
       updatedAt: serverTimestamp(),
     })
   );
-  await assertSucceeds(deleteDoc(doc(dbAdmin, 'whitelist', 'student1@orangeusd.org')));
+  await assertSucceeds(deleteDoc(doc(dbAdmin, 'whitelist', 'student1@school.example')));
   // Invalid non-8-char access codes rejected
   await assertFails(
     setDoc(doc(dbAdmin, 'accessCodes', 'SHORT'), {
@@ -656,7 +662,7 @@ async function runTests() {
       updatedAt: serverTimestamp(),
     })
   );
-  // @orangeusd.org user cannot escalate canCreateBoards on self-join
+  // @school.example user cannot escalate canCreateBoards on self-join
   await assertFails(
     setDoc(doc(dbBlockedDomain, 'whitelist', UNWHITELISTED_DOMAIN.email), {
       email: UNWHITELISTED_DOMAIN.email,
@@ -669,7 +675,7 @@ async function runTests() {
       updatedAt: serverTimestamp(),
     })
   );
-  // @orangeusd.org user can self-whitelist with active 8-char code
+  // @school.example user can self-whitelist with active 8-char code
   await assertSucceeds(
     setDoc(doc(dbBlockedDomain, 'whitelist', UNWHITELISTED_DOMAIN.email), {
       email: UNWHITELISTED_DOMAIN.email,
@@ -705,10 +711,10 @@ async function runTests() {
     })
   );
   // Option C: Non-admin board creators cannot probe or add to whitelist, nor get emailLookup hashes
-  await assertFails(getDoc(doc(dbCreator, 'whitelist', 'student2@orangeusd.org')));
+  await assertFails(getDoc(doc(dbCreator, 'whitelist', 'student2@school.example')));
   await assertFails(
-    setDoc(doc(dbCreator, 'whitelist', 'student2@orangeusd.org'), {
-      email: 'student2@orangeusd.org',
+    setDoc(doc(dbCreator, 'whitelist', 'student2@school.example'), {
+      email: 'student2@school.example',
       label: 'Unauthorized',
       active: true,
       canCreateBoards: false,

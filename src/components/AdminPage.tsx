@@ -34,6 +34,7 @@ import {
 } from '../lib/kanbanService';
 import {
   BOOTSTRAP_ADMIN_EMAILS,
+  DISPLAY_SCHOOL_DOMAIN,
   LIMITS,
   type AccessCode,
   type AdminRecord,
@@ -363,7 +364,7 @@ export function AdminPage({
       );
       setCodeFeedback({
         kind: 'success',
-        text: `Created 8-character join code ${generatedId}. Verified @orangeusd.org users who sign in with it are automatically whitelisted.`,
+        text: `Created 8-character join code ${generatedId}. Verified @${DISPLAY_SCHOOL_DOMAIN} users who sign in with it are automatically whitelisted.`,
       });
       setCodeLabelInput('');
     } catch (err) {
@@ -620,7 +621,7 @@ export function AdminPage({
                         type="email"
                         value={emailInput}
                         onChange={(e) => setEmailInput(e.target.value)}
-                        placeholder="student@orangeusd.org"
+                        placeholder={`student@${DISPLAY_SCHOOL_DOMAIN}`}
                         className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                       />
                     </div>
@@ -670,7 +671,7 @@ export function AdminPage({
                       rows={3}
                       value={bulkEmailsInput}
                       onChange={(e) => setBulkEmailsInput(e.target.value)}
-                      placeholder={'alice@orangeusd.org\nbob@orangeusd.org, carol@orangeusd.org'}
+                      placeholder={`alice@${DISPLAY_SCHOOL_DOMAIN}\nbob@${DISPLAY_SCHOOL_DOMAIN}, carol@${DISPLAY_SCHOOL_DOMAIN}`}
                       className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                     />
                   </div>
@@ -961,7 +962,7 @@ export function AdminPage({
                     Join Access Codes
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Random 8-character codes auto-whitelist verified @orangeusd.org users. External emails must be whitelisted directly.
+                    Random 8-character codes auto-whitelist verified @{DISPLAY_SCHOOL_DOMAIN} users. External emails must be whitelisted directly.
                   </p>
                 </div>
               </div>
@@ -1013,7 +1014,7 @@ export function AdminPage({
                       onChange={(e) => setCodeAllowBoardCreate(e.target.checked)}
                       className="rounded border-slate-300 text-blue-600 focus:ring-blue-600"
                     />
-                    <span>Allow @orangeusd.org users joining with this code to create boards</span>
+                    <span>Allow @{DISPLAY_SCHOOL_DOMAIN} users joining with this code to create boards</span>
                   </label>
                 </form>
 
@@ -1262,7 +1263,7 @@ export function AdminPage({
                           type="email"
                           value={adminEmailInput}
                           onChange={(e) => setAdminEmailInput(e.target.value)}
-                          placeholder="co-instructor@orangeusd.org"
+                          placeholder={`co-instructor@${DISPLAY_SCHOOL_DOMAIN}`}
                           className="flex-1 px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
                         />
                         <button

@@ -1,5 +1,7 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-09-r3 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-10-r4 (deploy check marker; comment only, no effect on access)
+// Template: the admin-email and school-domain placeholders below are filled from .env.local
+// by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
   match /databases/{database}/documents {
     // Global Safety Net: default deny everything
@@ -21,7 +23,7 @@ service cloud.firestore {
     function isBootstrapAdmin() {
       return isVerifiedUser()
         && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'btuttle@orangeusd.org';
+        && request.auth.token.email.lower() == '__BOOTSTRAP_ADMIN_EMAIL__';
     }
 
     function isAdmin() {
@@ -47,7 +49,7 @@ service cloud.firestore {
 
     function isAllowedDomainEmailKey(emailKey) {
       return isValidEmailKey(emailKey)
-        && emailKey.matches('^[^@\\s/]+@orangeusd\\.org$');
+        && emailKey.matches('^[^@\\s/]+@__SCHOOL_DOMAIN_REGEX__$');
     }
 
     function isAllowedDomainUser() {

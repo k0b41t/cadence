@@ -73,7 +73,15 @@ rules so one assistant never silently undoes the other's work:
 Never commit secrets, API keys, `.env` / `.env.local` files,
 `firebase-applet-config.json`, `.firebaserc`, student data, rosters, or new
 personal or school details (names, emails, domains). Use placeholders such as
-`teacher@example.org` in docs and tests.
+`teacher@school.example` in docs and tests.
+
+The bootstrap admin email and the school domain live only in the owner's
+gitignored `.env.local` (`VITE_BOOTSTRAP_ADMIN_EMAIL`, `VITE_SCHOOL_DOMAIN`; see
+`.env.example`). The app reads them from `import.meta.env` via
+`src/types/kanban.ts`. `firestore.rules` is a template with the placeholders
+`__BOOTSTRAP_ADMIN_EMAIL__` and `__SCHOOL_DOMAIN_REGEX__`; never replace them with
+real values. `npm run rules:build` writes the filled-in `build/firestore.rules`,
+which is what `firebase.json` deploys.
 
 ## Commands
 
@@ -84,6 +92,7 @@ personal or school details (names, emails, domains). Use placeholders such as
 | Type check ("lint") | `npm run lint` |
 | Production build | `npm run build` |
 | Rules tests | see [Firestore rules](#firestore-rules-required-workflow) below |
+| Fill rules template from `.env.local` | `npm run rules:build` (part of `deploy:prod`) |
 | Deploy (owner only) | `npm run deploy:prod` |
 
 Before handing off any code change, `npm run lint` and `npm run build` must pass.
@@ -98,7 +107,8 @@ There is no CI, so nothing else will catch a broken build before the owner deplo
 | `src/lib/kanbanService.ts` | Every Firestore read and write the app makes |
 | `src/lib/firebase.ts` | Firebase setup (applet config file or `VITE_FIREBASE_*` env) |
 | `src/types/kanban.ts` | Shared types, roles, and permission constants |
-| `firestore.rules` | All access control (large; see the limit below) |
+| `firestore.rules` | All access control, as a template (large; see the limit below) |
+| `scripts/build-rules.mjs` | Fills the rules template into `build/firestore.rules` for deploy |
 | `firestore.rules.test.ts` | Emulator tests for the rules |
 | `security_spec.md` | Intended access model; rules must match it |
 | `firebase-blueprint.json` | Firestore data model description |
