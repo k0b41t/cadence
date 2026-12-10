@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   formatBackgroundLabelFromFileName,
+  canonicalBundledPath,
   getBundledBackgroundAssets,
   resolveSafeBoardBackgroundUrl,
   sanitizeBuildAssetFileName,
@@ -83,7 +84,7 @@ export function AdminBoardBackgroundsSection({
   const catalogByUrl = useMemo(() => {
     const map = new Map<string, BoardBackground>();
     backgrounds.forEach((bg) => {
-      map.set(bg.imageUrl.trim(), bg);
+      map.set(canonicalBundledPath(bg.imageUrl), bg);
     });
     return map;
   }, [backgrounds]);

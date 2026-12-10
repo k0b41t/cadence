@@ -17,7 +17,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { ParsedImportedBoard } from './boardImport';
-import { isValidBoardBackgroundUrl, normalizeBoardBackgroundUrl } from './boardBackgrounds';
+import { canonicalBundledPath, isValidBoardBackgroundUrl, normalizeBoardBackgroundUrl } from './boardBackgrounds';
 import { isValidColumnColorValue, normalizeColumnColorValue } from './colorUtils';
 import { isPullRequestUrl, pullRequestLabel } from './pullRequests';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
@@ -4467,7 +4467,7 @@ export async function includeBundledBoardBackgrounds(
   existingBackgrounds: BoardBackground[]
 ): Promise<number> {
   assertValidId(actorUid, 'userId');
-  const existingUrls = new Set(existingBackgrounds.map((bg) => bg.imageUrl.trim()));
+  const existingUrls = new Set(existingBackgrounds.map((bg) => canonicalBundledPath(bg.imageUrl)));
   let maxSort = existingBackgrounds.reduce((max, bg) => Math.max(max, bg.sortOrder ?? 0), 0);
 
   const toCreate = items.filter((item) => {
