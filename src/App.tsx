@@ -49,6 +49,7 @@ import { SignInView } from './components/SignInView';
 import { buildTaskNotifications } from './lib/notifications';
 import { getMentionsSeenAt, mentionsOf } from './lib/mentions';
 import { buildBlockedAlerts, getBlockedSeenAt } from './lib/blocked';
+import { BlockedStrip } from './components/BlockedStrip';
 import { sprintProgress } from './lib/sprints';
 import { resolveSafeBoardBackgroundUrl } from './lib/boardBackgrounds';
 import { auth } from './lib/firebase';
@@ -1844,6 +1845,18 @@ function WorkspaceApp() {
               </div>
             </div>
           </div>
+        )}
+
+        {workspacePage !== 'admin' && activeBoard && (
+          <BlockedStrip
+            tasks={tasks}
+            assigneeNames={assigneeNameMap}
+            now={clockNow}
+            onOpenTask={(task) => {
+              setTaskModalFocusChat(false);
+              setSelectedTaskId(task.id);
+            }}
+          />
         )}
 
         {/* Main Workspace Canvas or Admin Page */}
