@@ -20,6 +20,7 @@ import type { ParsedImportedBoard } from './boardImport';
 import { canonicalBundledPath, isValidBoardBackgroundUrl, normalizeBoardBackgroundUrl } from './boardBackgrounds';
 import { isValidColumnColorValue, normalizeColumnColorValue } from './colorUtils';
 import { isPullRequestUrl, pullRequestLabel } from './pullRequests';
+import { isUiEffect, type UiEffect } from './themeEffects';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   ALLOWED_SELF_JOIN_DOMAIN,
@@ -426,6 +427,20 @@ export async function updateUserTheme(uid: string, theme: ThemeMode): Promise<vo
   try {
     await updateDoc(doc(db, 'users', uid), {
       theme,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateUserEffect(uid: string, effect: UiEffect): Promise<void> {
+  assertValidId(uid, 'userId');
+  if (!isUiEffect(effect)) throw new Error('Invalid UI effect');
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      effect,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

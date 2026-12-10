@@ -76,6 +76,13 @@ import {
   type AppColorPalettes,
 } from './lib/themePalette';
 import {
+  applyEffectToDocument,
+  isUiEffect,
+  loadStoredEffect,
+  saveStoredEffect,
+  type UiEffect,
+} from './lib/themeEffects';
+import {
   checkIsAdmin,
   checkUserWhitelistAccess,
   claimPendingBoardGrants,
@@ -106,6 +113,7 @@ import {
   tryWhitelistFromBoardInvite,
   updateUserActiveBoard,
   updateUserBoardOrder,
+  updateUserEffect,
   updateUserTheme,
 } from './lib/kanbanService';
 import {
@@ -283,6 +291,7 @@ function WorkspaceApp() {
   });
   const [palettes, setPalettes] = useState<AppColorPalettes>(() => loadStoredPalettes());
   const [fonts, setFonts] = useState<FontPreferences>(() => loadStoredFonts());
+  const [uiEffect, setUiEffect] = useState<UiEffect>(() => loadStoredEffect());
   const [themeSettingsOpen, setThemeSettingsOpen] = useState(false);
 
   // Filters, search & view mode
@@ -396,6 +405,12 @@ function WorkspaceApp() {
     window.localStorage.setItem('cadence_theme', theme);
     applyPaletteToDocument(palettes, theme);
   }, [theme, palettes]);
+
+  // Sync the UI effect (glass, neon, ...) to <html>; localStorage caches it for first paint.
+  useEffect(() => {
+    applyEffectToDocument(uiEffect);
+    saveStoredEffect(uiEffect);
+  }, [uiEffect]);
 
   useEffect(() => {
     applyFontsToDocument(fonts);
@@ -581,6 +596,7 @@ function WorkspaceApp() {
     setAccessGateError(null);
     setAccessStatus('granted');
     if (effectiveProfile.theme) setTheme(effectiveProfile.theme);
+    setUiEffect(isUiEffect(effectiveProfile.effect) ? effectiveProfile.effect : 'none');
     if (targetBoardId) setActiveBoardId(targetBoardId);
     setWorkspaceReady(true);
   };
@@ -637,6 +653,7 @@ function WorkspaceApp() {
       if (p) {
         setProfile(p);
         setTheme(p.theme);
+        setUiEffect(isUiEffect(p.effect) ? p.effect : 'none');
         setOptimisticBoardOrder(null);
       }
     });
@@ -1023,6 +1040,13 @@ function WorkspaceApp() {
     saveStoredPalettes(next);
   };
 
+  const handleChangeEffect = async (next: UiEffect) => {
+    setUiEffect(next);
+    if (user) {
+      await updateUserEffect(user.uid, next);
+    }
+  };
+
   const handleChangeFonts = (next: FontPreferences) => {
     setFonts(next);
     saveStoredFonts(next);
@@ -1327,6 +1351,10 @@ function WorkspaceApp() {
       fonts={fonts}
       onChangePalettes={handleChangePalettes}
       onChangeFonts={handleChangeFonts}
+      effect={uiEffect}
+      onChangeEffect={(next) => {
+        void handleChangeEffect(next);
+      }}
       onSwitchTheme={(nextMode) => {
         void handleSetTheme(nextMode);
       }}
@@ -1461,7 +1489,7 @@ function WorkspaceApp() {
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Workspace Header */}
-        <header className="h-14 px-4 sm:px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3 shrink-0">
+        <header className="cadence-app-header h-14 px-4 sm:px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
