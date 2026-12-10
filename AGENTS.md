@@ -1,8 +1,88 @@
 # Instructions for AI coding assistants (Gemini, Claude, and others)
 
+This is the single shared rulebook for every AI assistant that edits this repo.
+Tool-specific entry files ([CLAUDE.md](CLAUDE.md), [GEMINI.md](GEMINI.md)) only
+point here and add a few notes for that tool. If you learn something every
+assistant should know, add it **here**, not to an entry file.
+
 Cadence is a Vite + React single-page app. The browser talks directly to Firebase
-Authentication (Google sign-in) and Cloud Firestore. All access control lives in
-`firestore.rules`; the intended behavior is specified in `security_spec.md`.
+Authentication (Google sign-in) and Cloud Firestore. There is no backend server.
+All access control lives in `firestore.rules`; the intended behavior is specified
+in `security_spec.md`.
+
+## Two assistants, one repo
+
+The owner works on this repo from two sides:
+
+- **Google AI Studio / Gemini** (where the app started), which syncs with GitHub.
+- **Claude Code**, which works on `claude/...` branches and opens pull requests.
+
+GitHub `main` is the source of truth. Neither tool's local copy is. Follow these
+rules so one assistant never silently undoes the other's work:
+
+1. **Start from the latest `main`.** Before editing, make sure your copy matches
+   GitHub `main`. If you cannot confirm that, say so to the owner before making
+   changes. A stale copy pushed over `main` is the main way work gets lost here.
+2. **Check the rules build marker first.** Line 2 of `firestore.rules` carries a
+   build marker (`2026-12-09-r3`, `r4`, ...). If your copy's number is lower than
+   the one on GitHub `main`, your copy is stale: stop and sync before editing.
+3. **Do not revert changes you did not make** unless the owner asks. If code
+   looks wrong or unused, ask or leave a note in the PR / commit message instead
+   of deleting it. Read `git log` for a file before reworking it.
+4. **Keep changes small and focused**, one concern per commit or PR, so the other
+   assistant (and the owner) can review and build on them.
+5. **Write commit messages in Conventional Commit style**, as the history already
+   does: `feat(ui): ...`, `fix(rules): ...`, `docs: ...`, `chore: ...`.
+6. **Leave a handoff note** in the PR description or commit body when you stop
+   mid-task or change something the other tool relies on: what changed, what is
+   unfinished, and how you verified it (tests, lint, build).
+7. **Never force-push to `main`** or rewrite shared history.
+8. **Do not remove AI Studio scaffolding.** These look unused or odd but AI Studio
+   needs them:
+   - the `DISABLE_HMR` handling and the `copy-unbundled-src-assets` plugin in
+     `vite.config.ts`
+   - `metadata.json`
+   - the `firebase-applet-config.json` loader in `src/lib/firebase.ts` (the file
+     itself is gitignored and injected by AI Studio)
+   - the `@google/genai` and `express` dependencies in `package.json`
+9. **Update this file** when you add a command, a convention, or a hard-won
+   lesson. Both assistants read it.
+
+## This repo is public
+
+Never commit secrets, API keys, `.env` / `.env.local` files,
+`firebase-applet-config.json`, `.firebaserc`, student data, rosters, or new
+personal or school details (names, emails, domains). Use placeholders such as
+`teacher@example.org` in docs and tests.
+
+## Commands
+
+| Task | Command |
+| --- | --- |
+| Install | `npm install` |
+| Dev server (port 3000) | `npm run dev` |
+| Type check ("lint") | `npm run lint` |
+| Production build | `npm run build` |
+| Rules tests | see [Firestore rules](#firestore-rules-required-workflow) below |
+| Deploy (owner only) | `npm run deploy:prod` |
+
+Before handing off any code change, `npm run lint` and `npm run build` must pass.
+There is no CI, so nothing else will catch a broken build before the owner deploys.
+
+## Where things are
+
+| Path | What it is |
+| --- | --- |
+| `src/App.tsx` | App shell and most top-level state (large file) |
+| `src/components/` | React UI (modals, Kanban columns, task cards, admin page) |
+| `src/lib/kanbanService.ts` | Every Firestore read and write the app makes |
+| `src/lib/firebase.ts` | Firebase setup (applet config file or `VITE_FIREBASE_*` env) |
+| `src/types/kanban.ts` | Shared types, roles, and permission constants |
+| `firestore.rules` | All access control (large; see the limit below) |
+| `firestore.rules.test.ts` | Emulator tests for the rules |
+| `security_spec.md` | Intended access model; rules must match it |
+| `firebase-blueprint.json` | Firestore data model description |
+| `docs/` | Incident write-ups and the owner's [AI handoff guide](docs/ai-collaboration.md) |
 
 ## Firestore rules: required workflow
 
@@ -11,12 +91,17 @@ Authentication (Google sign-in) and Cloud Firestore. All access control lives in
    request was denied (for example, the 1,000-expression limit).
 
    ```
-   npm install --no-save firebase-tools @firebase/rules-unit-testing tsx
+   npm install --no-save --legacy-peer-deps firebase-tools @firebase/rules-unit-testing tsx
    npx firebase-tools emulators:exec --only firestore --project cadence-rbac-test "npx tsx firestore.rules.test.ts"
    ```
 
-   Requires Java (JDK 21+). The run must exit with code 0. Every
-   `assertSucceeds` and `assertFails` in `firestore.rules.test.ts` must hold.
+   Requires Java (JDK 21+). `--legacy-peer-deps` avoids a peer-dependency
+   conflict with the app's `firebase` version. The run must exit with code 0.
+   Every `assertSucceeds` and `assertFails` in `firestore.rules.test.ts` must hold.
+
+   If your environment cannot run Java or the emulator (for example, inside AI
+   Studio), say so to the owner and do not change `firestore.rules` there.
+   Hand the rules change to an environment that can run the tests.
 
 2. **Bump the build marker on line 2 of `firestore.rules`** (`r3` → `r4` …) with
    every rules change. Never commit or deploy a lower number: that means the
@@ -40,12 +125,19 @@ Authentication (Google sign-in) and Cloud Firestore. All access control lives in
    several writes (for example, `deleteTask()` deletes subtasks and chat messages
    before the task). Each write must be allowed.
 
+6. **Change the app and the rules together.** If you add or rename a field the
+   app writes, update `firestore.rules`, `firestore.rules.test.ts`, and
+   `security_spec.md` in the same change, or the write will be denied in
+   production.
+
 ## Deploy
 
-The owner deploys with `npm run deploy:prod` after `git pull`. A successful rules
-deploy prints `released rules firestore.rules to cloud.firestore` and
-`Deploy complete!`. Line 2 of the rules in Firebase Console → Firestore → Rules
-then shows the new build marker.
+Only the owner deploys. Assistants do not run `firebase deploy`.
+
+The owner deploys with `npm run deploy:prod` after `git pull` on `main`. A
+successful rules deploy prints `released rules firestore.rules to cloud.firestore`
+and `Deploy complete!`. Line 2 of the rules in Firebase Console → Firestore →
+Rules then shows the new build marker.
 
 ## Incident history
 
