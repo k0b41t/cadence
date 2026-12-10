@@ -52,6 +52,7 @@ A non-admin task update must change keys from exactly one group (plus `updatedAt
 | assign | `assigneeId` | assign rights (manager role or `canAssignTasks`) |
 | reviewer | `reviewerId` (+ review reset fields) | assign rights |
 | planning | `sprintId`, `storyPoints` | `canEditTasks`; sprint must exist on the board, points are whole numbers 0-100 |
+| block | `blocked`, `blockedReason`, `blockedNote`, `blockedBy`, `blockedAt`, `blockerUserId`, `blockerTaskId`, `blockedMentions` | `canEditTasks`, assign rights, or being the task's assignee (see section 7) |
 
 Admins may change any mutable field in one write. New task fields should get their own group so the heaviest writes stay under the 1,000-expression limit (`npm run test:rules` measures the headroom).
 
@@ -66,4 +67,13 @@ Task chat messages may carry an optional `mentions` list (at most 10 user ids) n
 ## 6. Sprints and story points (rules r8)
 
 `/boards/{boardId}/sprints/{sprintId}` holds a board's sprints (`name`, `goal`, `startDate`, `endDate`, `status` planned/active/closed). Anyone with board access can read them. Board managers (`canManageColumns`), the board owner and admins create and edit them on active boards; the owner, admins and managers can delete them. Tasks may carry `sprintId` ('' = backlog; otherwise an existing sprint on the same board) and `storyPoints` (whole number 0-100). They change through the `planning` key group above.
+
+## 7. Blocked flags (rules r9)
+
+Any editor, Board Manager, or the task's assignee (even with a viewer role) can flag a card as blocked on an active board. The app always writes the whole block state, and the rules check it as a whole:
+
+- **Raised:** `blocked == true`, `blockedReason` is one of `teammate`, `technical`, `requirements`, `other`, `blockedNote` is 1-300 characters, `blockedBy` is the caller and `blockedAt == request.time`. When an already-blocked card's note is edited, `blockedBy` and `blockedAt` may stay as they were, so the age is kept. `blockerUserId` is '' or a person who can hold a task on the board; `blockerTaskId` is '' or another existing task on the same board; `blockedMentions` is a list of at most 10 ids.
+- **Cleared:** `blocked == false` and every other block field is empty (`blockedAt == null`, `blockedMentions == []`).
+
+The app records `blocked` (detail = reason key) and `unblocked` (detail = the one-line note on how it was solved) in the activity log; block stats are built from those entries. Notifications and escalation are worked out in the browser from the task fields, so they need no extra writes: Board Managers, the named blocker, the blocking task's assignee, and anyone @mentioned in the note see the card in Notifications. After 24 weekday hours (Saturday and Sunday do not count) the card is shown as escalated, Board Managers are alerted again and admins get a teacher alert.
 

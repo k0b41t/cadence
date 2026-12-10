@@ -1,5 +1,5 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-10-r8 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-10-r9 (deploy check marker; comment only, no effect on access)
 // Template: the admin-email and school-domain placeholders below are filled from .env.local
 // by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
@@ -238,6 +238,8 @@ service cloud.firestore {
     //   assign: assigneeId                                    (assign)
     //   reviewer: reviewerId (+ review reset fields)          (assign)
     //   planning: sprintId, storyPoints                       (canEditTasks)
+    //   block:  blocked, blockedReason, blockedNote, blockedBy, blockedAt,
+    //           blockerUserId, blockerTaskId, blockedMentions (canEditTasks, assign, or the assignee)
     // Admins may change any mutable field; all changed fields are validated.
 
     function isValidTaskDates(data, keys) {
@@ -270,6 +272,26 @@ service cloud.firestore {
     function isValidTaskPlanningChanges(data, keys, boardId) {
       return (!keys.hasAny(['storyPoints']) || isValidStoryPoints(data.storyPoints))
         && (!keys.hasAny(['sprintId']) || isValidTaskSprintRef(boardId, data.sprintId));
+    }
+
+    // Blocked flag. The app writes the whole block state at once, so the full state is
+    // checked: a raised flag needs a reason and a note and is stamped with the caller and
+    // request.time (kept as-is when only the note changes); a cleared flag empties every field.
+    function isValidTaskBlock(data, prev, boardId) {
+      let wasBlocked = prev.get('blocked', false) == true;
+      return (data.blocked == true
+          && data.blockedReason in ['teammate', 'technical', 'requirements', 'other']
+          && data.blockedNote is string && data.blockedNote.size() >= 1 && data.blockedNote.size() <= 300
+          && (data.blockedBy == request.auth.uid || (wasBlocked && data.blockedBy == prev.blockedBy))
+          && (data.blockedAt == request.time || (wasBlocked && data.blockedAt == prev.blockedAt))
+          && (data.blockerUserId == '' || (isValidId(data.blockerUserId) && isValidTaskPerson(boardId, prev.ownerId, data.blockerUserId)))
+          && (data.blockerTaskId == '' || (isValidId(data.blockerTaskId) && data.blockerTaskId != prev.id
+            && exists(/databases/$(database)/documents/boards/$(boardId)/tasks/$(data.blockerTaskId))))
+          && data.blockedMentions is list && data.blockedMentions.size() <= 10)
+        || (data.blocked == false
+          && data.blockedReason == '' && data.blockedNote == '' && data.blockedBy == ''
+          && data.blockedAt == null && data.blockerUserId == '' && data.blockerTaskId == ''
+          && data.blockedMentions == []);
     }
 
     // reviewedBy may only be cleared or set to the caller (or left as it was).
@@ -306,7 +328,9 @@ service cloud.firestore {
             && isValidTaskReviewChanges(data, keys)
             && isValidTaskPlanningChanges(data, keys, boardId)
             && isValidTaskPersonChange(boardId, prev, keys, data, 'assigneeId')
-            && isValidTaskPersonChange(boardId, prev, keys, data, 'reviewerId'))
+            && isValidTaskPersonChange(boardId, prev, keys, data, 'reviewerId')
+            && (!keys.hasAny(['blocked', 'blockedReason', 'blockedNote', 'blockedBy', 'blockedAt', 'blockerUserId', 'blockerTaskId', 'blockedMentions'])
+              || isValidTaskBlock(data, prev, boardId)))
           || canMemberOrOwnerUpdateTask(boardId, data, prev, keys)
         );
     }
@@ -317,9 +341,10 @@ service cloud.firestore {
       let isOwnerActor = board != null && board.data.ownerId == request.auth.uid;
       let canEdit = isOwnerActor || (m != null && m.data.get('canEditTasks', false) == true);
       let canAssign = isOwnerActor || (m != null && memberCanAssign(m.data));
+      let isAssignee = m != null && prev.get('assigneeId', '') == request.auth.uid;
       return board != null
         && board.data.status == 'active'
-        && (canEdit || canAssign)
+        && (canEdit || canAssign || isAssignee)
         && isWhitelistedEmail()
         && (
           (canEdit && keys.hasOnly(['columnId', 'position', 'placedOnColumnAt', 'updatedAt'])
@@ -337,6 +362,8 @@ service cloud.firestore {
           || (canAssign && keys.hasOnly(['reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
             && isValidTaskReviewChanges(data, keys)
             && isValidTaskPersonChange(boardId, prev, keys, data, 'reviewerId'))
+          || (keys.hasOnly(['blocked', 'blockedReason', 'blockedNote', 'blockedBy', 'blockedAt', 'blockerUserId', 'blockerTaskId', 'blockedMentions', 'updatedAt'])
+            && isValidTaskBlock(data, prev, boardId))
         );
     }
 
@@ -746,7 +773,7 @@ service cloud.firestore {
         && data.boardId == boardId
         && data.actorId == request.auth.uid
         && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
-        && data.action in ['created', 'moved', 'edited', 'completed', 'reopened', 'assigned', 'reviewer_set', 'reviewed', 'unreviewed', 'deleted']
+        && data.action in ['created', 'moved', 'edited', 'completed', 'reopened', 'assigned', 'reviewer_set', 'reviewed', 'unreviewed', 'deleted', 'blocked', 'unblocked']
         && isValidId(data.taskId)
         && data.taskTitle is string && data.taskTitle.size() <= 140
         && data.detail is string && data.detail.size() <= 200
