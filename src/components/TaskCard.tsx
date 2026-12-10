@@ -16,6 +16,10 @@ interface TaskCardProps {
   onClick: (task: Task) => void;
   onToggleComplete: (task: Task) => void;
   onToggleSubtask?: (task: Task, subtask: Subtask) => void;
+  /** Whether the viewer may tick this item (assigned items have their own rule). Defaults to canEdit. */
+  canToggleSubtask?: (task: Task, subtask: Subtask) => boolean;
+  /** uid -> display name, to label checklist items assigned to someone. */
+  peopleNames?: Record<string, string>;
   /** Unfinished prerequisites ("Waiting on N tasks"), and how many of those are blocked. */
   waiting?: { count: number; blocked: number };
 }
@@ -62,6 +66,8 @@ export function TaskCard({
   onClick,
   onToggleComplete,
   onToggleSubtask,
+  canToggleSubtask,
+  peopleNames,
   waiting,
 }: TaskCardProps) {
   const [checklistExpanded, setChecklistExpanded] = useState(false);
@@ -376,10 +382,10 @@ export function TaskCard({
                   <li key={sub.id}>
                     <button
                       type="button"
-                      disabled={!canEdit || !onToggleSubtask}
+                      disabled={!(canToggleSubtask ? canToggleSubtask(task, sub) : canEdit) || !onToggleSubtask}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (canEdit && onToggleSubtask) {
+                        if ((canToggleSubtask ? canToggleSubtask(task, sub) : canEdit) && onToggleSubtask) {
                           onToggleSubtask(task, sub);
                         }
                       }}
@@ -406,6 +412,11 @@ export function TaskCard({
                       >
                         {sub.title}
                       </span>
+                      {sub.assigneeId && peopleNames?.[sub.assigneeId] && !sub.title.includes(peopleNames[sub.assigneeId]) && (
+                        <span className="ml-auto shrink-0 max-w-[6rem] truncate text-[10px] text-slate-500 dark:text-slate-400">
+                          @{peopleNames[sub.assigneeId]}
+                        </span>
+                      )}
                     </button>
                   </li>
                 ))}

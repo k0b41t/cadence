@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertOctagon, AtSign, LockOpen, Bell, BellOff, CalendarClock, Flag, X } from 'lucide-react';
+import { AlertOctagon, AtSign, LockOpen, Bell, BellOff, CalendarClock, Flag, ListChecks, X } from 'lucide-react';
 import { getTodayDateKey, toggleTaskNotifications } from '../lib/kanbanService';
-import type { Board, Task, TaskMessage } from '../types/kanban';
+import type { Board, Task, TaskMessage, UserNotification } from '../types/kanban';
 import { markMentionsSeen, mentionsOf } from '../lib/mentions';
 import { markUnlocksSeen, type UnlockedItem } from '../lib/prerequisites';
 import { blockedReasonLabel, formatBlockDuration, markBlockedSeen, type BlockedAlertItem, type BlockedAlertWhy } from '../lib/blocked';
@@ -25,6 +25,9 @@ interface NotificationsModalProps {
   activeBoardCanEdit?: boolean;
   allTasks: Task[];
   allMessages?: TaskMessage[];
+  /** My inbox: checklist items teammates assigned to me. */
+  checklistNotes?: UserNotification[];
+  onDismissNote?: (id: string) => void;
   blockedAlerts?: BlockedAlertItem[];
   /** My tasks whose prerequisites are all done. */
   unlockedItems?: UnlockedItem[];
@@ -51,6 +54,8 @@ export function NotificationsModal({
   activeBoardCanEdit = false,
   allTasks,
   allMessages = [],
+  checklistNotes = [],
+  onDismissNote,
   blockedAlerts = [],
   unlockedItems = [],
   initialTab = 'alerts',
@@ -93,6 +98,20 @@ export function NotificationsModal({
     const mine = mentionsOf(allMessages, uid);
     return scope === 'current' && activeBoard ? mine.filter((m) => m.boardId === activeBoard.id) : mine;
   }, [allMessages, uid, scope, activeBoard]);
+
+  const notes = useMemo(
+    () => (scope === 'current' && activeBoard ? checklistNotes.filter((n) => n.boardId === activeBoard.id) : checklistNotes),
+    [checklistNotes, scope, activeBoard]
+  );
+
+  // Chat mentions and checklist assignments, newest first.
+  const mentionFeed = useMemo(() => {
+    const feed: Array<{ at: number; msg?: TaskMessage; note?: UserNotification }> = [
+      ...mentions.map((msg) => ({ at: msg.createdAt?.toMillis?.() ?? Date.now(), msg })),
+      ...notes.map((note) => ({ at: note.createdAt?.toMillis?.() ?? Date.now(), note })),
+    ];
+    return feed.sort((a, b) => b.at - a.at);
+  }, [mentions, notes]);
 
   useEffect(() => {
     if (tab === 'mentions') markMentionsSeen(uid);
@@ -196,7 +215,7 @@ export function NotificationsModal({
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
-              Mentions · {mentions.length}
+              Mentions · {mentionFeed.length}
             </button>
             <button
               type="button"
@@ -344,15 +363,47 @@ export function NotificationsModal({
               ]
             )
           ) : tab === 'mentions' ? (
-            mentions.length === 0 ? (
+            mentionFeed.length === 0 ? (
               <div className="px-6 py-12 text-center space-y-1.5">
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-200">No mentions in the last 14 days</p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  When a teammate writes @your name in a task chat, it shows up here.
+                  When a teammate writes @your name in a task chat or gives you a checklist item, it shows up here.
                 </p>
               </div>
             ) : (
-              mentions.map((msg) => (
+              mentionFeed.map(({ msg, note }) =>
+                note ? (
+                <div
+                  key={`note_${note.id}`}
+                  className="flex items-start gap-2 px-6 py-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenTask(note.boardId, note.taskId)}
+                    className="flex-1 min-w-0 text-left space-y-1 focus:outline-none"
+                  >
+                    <div className="flex items-center gap-2 text-xs">
+                      <ListChecks className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">{note.actorName}</span>
+                      <span className="text-slate-500 dark:text-slate-400 truncate">
+                        gave you a checklist item in {note.taskTitle} · {boardMap.get(note.boardId)?.title ?? 'a board'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 break-words">☐ {note.itemTitle}</p>
+                  </button>
+                  {onDismissNote && (
+                    <button
+                      type="button"
+                      aria-label="Dismiss"
+                      title="Dismiss"
+                      onClick={() => onDismissNote(note.id)}
+                      className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                ) : msg ? (
                 <button
                   key={msg.id}
                   type="button"
@@ -368,7 +419,8 @@ export function NotificationsModal({
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 break-words">{msg.text}</p>
                 </button>
-              ))
+                ) : null
+              )
             )
           ) : tab === 'alerts' ? (
             alerts.length === 0 ? (
