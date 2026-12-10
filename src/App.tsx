@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   ArrowRight,
   AlertOctagon,
+  BarChart3,
   AtSign,
   Bell,
   CalendarDays,
@@ -29,6 +30,7 @@ import { AccessDeniedView } from './components/AccessDeniedView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { KanbanColumn } from './components/KanbanColumn';
 import {
+  BlockStatsModal,
   ActivityModal,
   AdminPage,
   AllChatsModal,
@@ -298,6 +300,7 @@ function WorkspaceApp() {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [allChatsOpen, setAllChatsOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [blockStatsOpen, setBlockStatsOpen] = useState(false);
   const [sprintsOpen, setSprintsOpen] = useState(false);
   const [sprints, setSprints] = useState<Sprint[]>([]);
   // 'all' | 'backlog' | a sprint id
@@ -1497,6 +1500,18 @@ function WorkspaceApp() {
             {workspacePage !== 'admin' && activeBoard && (
               <button
                 type="button"
+                onClick={() => setBlockStatsOpen(true)}
+                aria-label="Block stats"
+                title="Block stats: how often this team gets blocked and how fast it recovers"
+                className="inline-flex items-center gap-1 p-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <BarChart3 className="w-4 h-4 shrink-0" />
+              </button>
+            )}
+
+            {workspacePage !== 'admin' && activeBoard && (
+              <button
+                type="button"
                 onClick={() => setShareModalOpen(true)}
                 aria-label="Share and permissions"
                 title={`Share & permissions (${members.length + 1})`}
@@ -1856,6 +1871,16 @@ function WorkspaceApp() {
               setTaskModalFocusChat(false);
               setSelectedTaskId(task.id);
             }}
+            actions={
+              <button
+                type="button"
+                onClick={() => setBlockStatsOpen(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 dark:text-red-300 hover:underline"
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                Block stats
+              </button>
+            }
           />
         )}
 
@@ -2103,6 +2128,10 @@ function WorkspaceApp() {
           canManage={isAdmin || (activeBoard.status === 'active' && effectivePermissions.canManageColumns)}
           onClose={() => setSprintsOpen(false)}
         />
+      )}
+
+      {blockStatsOpen && activeBoard && (
+        <BlockStatsModal board={activeBoard} onClose={() => setBlockStatsOpen(false)} />
       )}
 
       {activityOpen && activeBoard && (

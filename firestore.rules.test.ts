@@ -945,6 +945,9 @@ async function runTests() {
   await assertSucceeds(updateDoc(doc(dbAdmin, 'boards', 'board_1', 'tasks', 'task_1'), { ...blockOff, assigneeId: '' }));
   await assertSucceeds(setDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_block'), activity('act_block', MEMBER_CONTRIB.uid, { action: 'blocked', detail: 'teammate' })));
   await assertSucceeds(setDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_unblock'), activity('act_unblock', MEMBER_CONTRIB.uid, { action: 'unblocked', detail: 'Got the keys from IT' })));
+  // Block stats read the board's blocked/unblocked history.
+  await assertSucceeds(getDocs(query(collection(dbViewer, 'boards', 'board_1', 'activity'), where('action', 'in', ['blocked', 'unblocked']))));
+  await assertFails(getDocs(query(collection(dbStranger, 'boards', 'board_1', 'activity'), where('action', 'in', ['blocked', 'unblocked']))));
 
   await testEnv.cleanup();
 }
