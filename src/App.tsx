@@ -52,7 +52,7 @@ import { buildTaskNotifications } from './lib/notifications';
 import { getMentionsSeenAt, mentionsOf } from './lib/mentions';
 import { buildBlockedAlerts, getBlockedSeenAt } from './lib/blocked';
 import { BlockedStrip } from './components/BlockedStrip';
-import { checkPrereqGate } from './lib/prerequisites';
+import { buildUnlockedItems, checkPrereqGate, getSeenUnlockKeys, getWaitingState } from './lib/prerequisites';
 import { sprintProgress } from './lib/sprints';
 import { resolveSafeBoardBackgroundUrl } from './lib/boardBackgrounds';
 import { auth } from './lib/firebase';
@@ -958,12 +958,25 @@ function WorkspaceApp() {
     return buildBlockedAlerts(allTasks, boardMap, { uid: user.uid, isAdmin, managedBoardIds: managed, now: clockNow });
   }, [allTasks, boardMap, boards, myBoardRoles, user, isAdmin, clockNow]);
 
+  // My tasks whose prerequisites are all done ("unlocked"), shown in the Blocked tab.
+  const unlockedItems = useMemo(() => {
+    if (!user) return [];
+    const columnsByBoard = new Map(activeBoardId ? [[activeBoardId, columns]] : []);
+    return buildUnlockedItems(allTasks, boardMap, user.uid, columnsByBoard);
+  }, [allTasks, boardMap, user, activeBoardId, columns]);
+
+  const unseenUnlockedCount = useMemo(() => {
+    if (!user || notificationsOpen) return 0;
+    const seen = getSeenUnlockKeys(user.uid);
+    return unlockedItems.filter((u) => !seen.has(u.key)).length;
+  }, [unlockedItems, user, notificationsOpen]);
+
   // Blocked alerts that are new (raised or escalated) since I last opened the Blocked tab.
   const unseenBlockedCount = useMemo(() => {
     if (!user || notificationsOpen) return 0;
     const seenAt = getBlockedSeenAt(user.uid);
-    return blockedAlerts.filter((b) => b.since > seenAt).length;
-  }, [blockedAlerts, user, notificationsOpen]);
+    return blockedAlerts.filter((b) => b.since > seenAt).length + unseenUnlockedCount;
+  }, [blockedAlerts, user, notificationsOpen, unseenUnlockedCount]);
 
   // Mentions of me newer than the last time I opened the Mentions tab.
   const unseenMentionsCount = useMemo(() => {
@@ -1110,6 +1123,15 @@ function WorkspaceApp() {
 
   const boardTaskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const canOverridePrereqGate = isAdmin || effectivePermissions.canManageColumns;
+  const waitingByTask = useMemo(() => {
+    const map: Record<string, { count: number; blocked: number }> = {};
+    for (const t of tasks) {
+      if (!t.prerequisiteIds?.length) continue;
+      const w = getWaitingState(t, boardTaskById, columns);
+      if (w.waitingOn.length) map[t.id] = { count: w.waitingOn.length, blocked: w.blockedUpstream.length };
+    }
+    return map;
+  }, [tasks, boardTaskById, columns]);
 
   const handleDropOnColumn = async (
     e: DragEvent<HTMLElement>,
@@ -1481,7 +1503,7 @@ function WorkspaceApp() {
               aria-label="Notifications"
               title={
                 unseenBlockedCount > 0
-                  ? `Notifications (${unseenBlockedCount} new blocked card${unseenBlockedCount === 1 ? '' : 's'})`
+                  ? `Notifications (${unseenBlockedCount} new blocked or unlocked card${unseenBlockedCount === 1 ? '' : 's'})`
                   : unseenMentionsCount > 0
                   ? `Notifications (${unseenMentionsCount} new mention${unseenMentionsCount === 1 ? '' : 's'})`
                   : upcomingNotificationsCount > 0
@@ -2027,6 +2049,7 @@ function WorkspaceApp() {
                         !checkPrereqGate(draggedTask, col.id, activeBoard, columns, boardTaskById).allowed
                     )}
                     isPrereqGate={activeBoard.prereqGateColumnId === col.id}
+                    waitingByTask={waitingByTask}
                     onDragStartTask={handleDragStartTask}
                     onDragEndTask={handleDragEndTask}
                     onDragOverColumn={handleDragOverColumn}
@@ -2158,6 +2181,7 @@ function WorkspaceApp() {
           allTasks={allTasks}
           allMessages={allMessages}
           blockedAlerts={blockedAlerts}
+          unlockedItems={unlockedItems}
           initialTab={notificationsTab}
           onOpenTask={handleOpenTaskFromNotification}
           onClose={() => setNotificationsOpen(false)}

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertOctagon, AtSign, Bell, BellOff, CalendarClock, Flag, X } from 'lucide-react';
+import { AlertOctagon, AtSign, LockOpen, Bell, BellOff, CalendarClock, Flag, X } from 'lucide-react';
 import { getTodayDateKey, toggleTaskNotifications } from '../lib/kanbanService';
 import type { Board, Task, TaskMessage } from '../types/kanban';
 import { markMentionsSeen, mentionsOf } from '../lib/mentions';
+import { markUnlocksSeen, type UnlockedItem } from '../lib/prerequisites';
 import { blockedReasonLabel, formatBlockDuration, markBlockedSeen, type BlockedAlertItem, type BlockedAlertWhy } from '../lib/blocked';
 
 const WHY_LABELS: Record<BlockedAlertWhy, string> = {
@@ -25,6 +26,8 @@ interface NotificationsModalProps {
   allTasks: Task[];
   allMessages?: TaskMessage[];
   blockedAlerts?: BlockedAlertItem[];
+  /** My tasks whose prerequisites are all done. */
+  unlockedItems?: UnlockedItem[];
   initialTab?: 'alerts' | 'mentions' | 'blocked';
   onOpenTask: (boardId: string, taskId: string, focusChat?: boolean) => void;
   onClose: () => void;
@@ -49,6 +52,7 @@ export function NotificationsModal({
   allTasks,
   allMessages = [],
   blockedAlerts = [],
+  unlockedItems = [],
   initialTab = 'alerts',
   onOpenTask,
   onClose,
@@ -92,8 +96,16 @@ export function NotificationsModal({
 
   useEffect(() => {
     if (tab === 'mentions') markMentionsSeen(uid);
-    if (tab === 'blocked') markBlockedSeen(uid);
-  }, [tab, uid]);
+    if (tab === 'blocked') {
+      markBlockedSeen(uid);
+      markUnlocksSeen(uid, unlockedItems.map((u) => u.key));
+    }
+  }, [tab, uid, unlockedItems]);
+
+  const unlocked = useMemo(
+    () => (scope === 'current' && activeBoard ? unlockedItems.filter((u) => u.board.id === activeBoard.id) : unlockedItems),
+    [unlockedItems, scope, activeBoard]
+  );
 
   const blocked = useMemo(
     () => (scope === 'current' && activeBoard ? blockedAlerts.filter((b) => b.board.id === activeBoard.id) : blockedAlerts),
@@ -199,7 +211,7 @@ export function NotificationsModal({
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
-              Blocked · {blocked.length}
+              Blocked · {blocked.length + unlocked.length}
             </button>
             <button
               type="button"
@@ -276,7 +288,7 @@ export function NotificationsModal({
         {/* List Body */}
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
           {tab === 'blocked' ? (
-            blocked.length === 0 ? (
+            blocked.length === 0 && unlocked.length === 0 ? (
               <div className="px-6 py-12 text-center space-y-1.5">
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-200">Nothing blocked that needs you</p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -284,7 +296,25 @@ export function NotificationsModal({
                 </p>
               </div>
             ) : (
-              blocked.map((item) => (
+              [
+                ...unlocked.map((u) => (
+                  <button
+                    key={`unlocked_${u.key}`}
+                    type="button"
+                    onClick={() => onOpenTask(u.board.id, u.task.id)}
+                    className="w-full px-6 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors space-y-1 focus:outline-none"
+                  >
+                    <div className="flex items-center gap-2 text-xs">
+                      <LockOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span className="font-medium text-slate-900 dark:text-slate-100 truncate">{u.task.title}</span>
+                      <span className="ml-auto shrink-0 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">Unlocked</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Its prerequisites are done, so you can start it · {u.board.title}
+                    </p>
+                  </button>
+                )),
+                ...blocked.map((item) => (
                 <button
                   key={item.key}
                   type="button"
@@ -310,7 +340,8 @@ export function NotificationsModal({
                     {item.why.map((w) => WHY_LABELS[w]).join(' · ')} · {item.board.title}
                   </p>
                 </button>
-              ))
+                )),
+              ]
             )
           ) : tab === 'mentions' ? (
             mentions.length === 0 ? (

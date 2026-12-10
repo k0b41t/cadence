@@ -238,6 +238,17 @@ interface TaskSpanComputed {
   completedKey: string | null;
 }
 
+const ARROW_STROKE: Record<'done' | 'pending' | 'blocked', string> = {
+  done: 'stroke-slate-400 dark:stroke-slate-500',
+  pending: 'stroke-amber-500 dark:stroke-amber-400',
+  blocked: 'stroke-red-500 dark:stroke-red-400',
+};
+const ARROW_FILL: Record<'done' | 'pending' | 'blocked', string> = {
+  done: 'fill-slate-400 dark:fill-slate-500',
+  pending: 'fill-amber-500 dark:fill-amber-400',
+  blocked: 'fill-red-500 dark:fill-red-400',
+};
+
 function computeTaskSpan(task: Task, todayKey: string): TaskSpanComputed {
   const createdKey = task.createdAt ? toLocalDateKey(task.createdAt.toDate()) : todayKey;
   const startKey = task.placedOnColumnAt || createdKey;
@@ -611,6 +622,58 @@ export function CalendarTimelineView({
     return `${formatShortDate(gridStartKey)} – ${formatShortDate(gridEndKey)}`;
   }, [granularity, gridStartKey, gridEndKey]);
 
+  // Prerequisite arrows: measured row centers (relative to the rows container).
+  const rowsContainerRef = useRef<HTMLDivElement | null>(null);
+  const [rowCenters, setRowCenters] = useState<Record<string, number>>({});
+  const [rowsHeight, setRowsHeight] = useState(0);
+  const [stickyWidth, setStickyWidth] = useState(280);
+  const hasPrereqLinks = useMemo(() => tasks.some((t) => (t.prerequisiteIds?.length ?? 0) > 0), [tasks]);
+
+  useLayoutEffect(() => {
+    const container = rowsContainerRef.current;
+    if (!container || !hasPrereqLinks) return;
+    const measure = () => {
+      const next: Record<string, number> = {};
+      container.querySelectorAll<HTMLElement>('[data-timeline-task]').forEach((el) => {
+        next[el.dataset.timelineTask as string] = el.offsetTop + el.offsetHeight / 2;
+      });
+      setRowCenters(next);
+      setRowsHeight(container.offsetHeight);
+      setStickyWidth(leftColRef.current?.offsetWidth ?? 280);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [rows, hasPrereqLinks]);
+
+  const prereqArrows = useMemo(() => {
+    if (!hasPrereqLinks) return [];
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const lastColumnId = [...columns].sort((a, b) => a.position - b.position).at(-1)?.id;
+    const arrows: Array<{ key: string; d: string; tone: 'done' | 'pending' | 'blocked' }> = [];
+    for (const task of tasks) {
+      for (const pid of task.prerequisiteIds ?? []) {
+        const prereq = byId.get(pid);
+        const y1 = rowCenters[pid];
+        const y2 = rowCenters[task.id];
+        if (!prereq || y1 === undefined || y2 === undefined) continue;
+        const from = computeTaskSpan(prereq, todayKey);
+        const to = computeTaskSpan(task, todayKey);
+        const x1 = (diffDays(gridStartKey, from.maxKey) + 1) * pxPerDay;
+        const x2 = diffDays(gridStartKey, to.minKey) * pxPerDay;
+        const bend = Math.max(24, Math.abs(x2 - x1) / 2);
+        const done = prereq.completed || prereq.columnId === lastColumnId;
+        arrows.push({
+          key: `${pid}->${task.id}`,
+          d: `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2 - 2} ${y2}`,
+          tone: done ? 'done' : prereq.blocked ? 'blocked' : 'pending',
+        });
+      }
+    }
+    return arrows;
+  }, [hasPrereqLinks, tasks, columns, rowCenters, todayKey, gridStartKey, pxPerDay]);
+
   const todayOffsetDays = diffDays(gridStartKey, todayKey);
   const showTodayMarkerLine = todayOffsetDays >= 0 && todayOffsetDays < totalDays;
 
@@ -821,7 +884,42 @@ export function CalendarTimelineView({
             </div>
 
             {/* Task Rows */}
-            <div className="relative">
+            <div className="relative" ref={rowsContainerRef}>
+              {prereqArrows.length > 0 && (
+                <svg
+                  aria-hidden="true"
+                  className="absolute top-0 z-[5] pointer-events-none overflow-visible"
+                  style={{ left: `${stickyWidth}px`, width: `${gridTotalWidth}px`, height: `${rowsHeight}px` }}
+                >
+                  <defs>
+                    {(['done', 'pending', 'blocked'] as const).map((tone) => (
+                      <marker
+                        key={tone}
+                        id={`prereq-arrow-${tone}`}
+                        viewBox="0 0 8 8"
+                        refX="7"
+                        refY="4"
+                        markerWidth="7"
+                        markerHeight="7"
+                        orient="auto-start-reverse"
+                      >
+                        <path d="M0,0 L8,4 L0,8 z" className={ARROW_FILL[tone]} />
+                      </marker>
+                    ))}
+                  </defs>
+                  {prereqArrows.map((a) => (
+                    <path
+                      key={a.key}
+                      d={a.d}
+                      fill="none"
+                      strokeWidth={1.75}
+                      strokeDasharray={a.tone === 'done' ? '4 3' : undefined}
+                      markerEnd={`url(#prereq-arrow-${a.tone})`}
+                      className={ARROW_STROKE[a.tone]}
+                    />
+                  ))}
+                </svg>
+              )}
               {rows.map((group) => (
                 <div key={group.column ? group.column.id : 'all'}>
                   {group.column && (
@@ -891,6 +989,7 @@ export function CalendarTimelineView({
                     return (
                       <div
                         key={task.id}
+                        data-timeline-task={task.id}
                         className="group flex border-b border-slate-100 dark:border-slate-800/80 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
                       >
                         {/* Sticky Left Task Meta Cell */}

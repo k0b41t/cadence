@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from 'react';
-import { AlertOctagon, BellOff, Check, ChevronDown, Circle, Flag, GitPullRequest, Link2, MessageSquare, ShieldCheck } from 'lucide-react';
+import { AlertOctagon, BellOff, Lock, Check, ChevronDown, Circle, Flag, GitPullRequest, Link2, MessageSquare, ShieldCheck } from 'lucide-react';
 import type { Priority, Subtask, Task } from '../types/kanban';
 import { blockedReasonLabel, formatBlockDuration, getBlockAge, isTaskBlocked } from '../lib/blocked';
 
@@ -16,6 +16,8 @@ interface TaskCardProps {
   onClick: (task: Task) => void;
   onToggleComplete: (task: Task) => void;
   onToggleSubtask?: (task: Task, subtask: Subtask) => void;
+  /** Unfinished prerequisites ("Waiting on N tasks"), and how many of those are blocked. */
+  waiting?: { count: number; blocked: number };
 }
 
 const PRIORITY_META: Record<Priority, { label: string; className: string }> = {
@@ -60,6 +62,7 @@ export function TaskCard({
   onClick,
   onToggleComplete,
   onToggleSubtask,
+  waiting,
 }: TaskCardProps) {
   const [checklistExpanded, setChecklistExpanded] = useState(false);
 
@@ -190,6 +193,23 @@ export function TaskCard({
           : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
       } ${isDragging ? 'opacity-40 scale-[0.99]' : 'opacity-100'}`}
     >
+      {!isBlocked && waiting && waiting.count > 0 && !task.completed && (
+        <div
+          className="flex items-center gap-1.5 mb-2 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+          title="Waiting on prerequisite tasks (planned order, not a wall)"
+        >
+          <Lock className="w-3 h-3 shrink-0" />
+          <span>
+            Waiting on {waiting.count} task{waiting.count === 1 ? '' : 's'}
+          </span>
+          {waiting.blocked > 0 && (
+            <span className="ml-auto inline-flex items-center gap-1 text-red-700 dark:text-red-300">
+              <AlertOctagon className="w-3 h-3" />
+              {waiting.blocked} blocked
+            </span>
+          )}
+        </div>
+      )}
       {isBlocked && (
         <div
           className="flex items-center gap-1.5 mb-2 text-[11px] font-semibold text-red-700 dark:text-red-300"

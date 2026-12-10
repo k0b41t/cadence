@@ -30,6 +30,8 @@ interface KanbanColumnProps {
   isPrereqLockedDrop?: boolean;
   /** This column is the board's prerequisite gate. */
   isPrereqGate?: boolean;
+  /** Per-task "waiting on prerequisites" counts. */
+  waitingByTask?: Record<string, { count: number; blocked: number }>;
   onDragStartTask: (e: DragEvent<HTMLDivElement>, task: Task) => void;
   onDragEndTask: () => void;
   onDragOverColumn: (e: DragEvent<HTMLElement>, columnId: string, index: number) => void;
@@ -100,6 +102,7 @@ export function KanbanColumn({
   isReviewBlockedDrop: isReviewOnlyBlockedDrop = false,
   isPrereqLockedDrop = false,
   isPrereqGate = false,
+  waitingByTask,
   onDragStartTask,
   onDragEndTask,
   onDragOverColumn,
@@ -382,6 +385,7 @@ export function KanbanColumn({
                     onClick={onSelectTask}
                     onToggleComplete={onToggleTaskComplete}
                     onToggleSubtask={onToggleSubtask}
+                    waiting={waitingByTask?.[task.id]}
                   />
                 </div>
               );
