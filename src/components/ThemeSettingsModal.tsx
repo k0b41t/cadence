@@ -324,7 +324,7 @@ export function ThemeSettingsModal({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {PALETTE_PRESETS.map((preset) => {
                   const modeView = preset.palettes[editingMode];
                   const isActive =
