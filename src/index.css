@@ -122,6 +122,40 @@
     );
   }
 
+  /* Soft panel edges: the sidebar and top bar fade into the board with a
+     faint hairline and a soft shadow instead of a hard 1px border. They sit
+     one layer up so the shadow falls over the board. */
+  html .cadence-sidebar,
+  html .cadence-app-header {
+    position: relative;
+    z-index: 1;
+    border-color: transparent;
+  }
+
+  html .cadence-sidebar {
+    box-shadow:
+      1px 0 0 color-mix(in srgb, var(--color-slate-200, #e2e8f0) 55%, transparent),
+      10px 0 28px -18px rgb(15 23 42 / 0.22);
+  }
+
+  html .cadence-app-header {
+    box-shadow:
+      0 1px 0 color-mix(in srgb, var(--color-slate-200, #e2e8f0) 55%, transparent),
+      0 10px 28px -18px rgb(15 23 42 / 0.22);
+  }
+
+  html.dark .cadence-sidebar {
+    box-shadow:
+      1px 0 0 color-mix(in srgb, var(--color-slate-700, #334155) 35%, transparent),
+      12px 0 32px -16px rgb(0 0 0 / 0.6);
+  }
+
+  html.dark .cadence-app-header {
+    box-shadow:
+      0 1px 0 color-mix(in srgb, var(--color-slate-700, #334155) 35%, transparent),
+      0 12px 32px -16px rgb(0 0 0 / 0.6);
+  }
+
   /* ---------------------------------------------------------------------
      UI Effects (src/lib/themeEffects.ts): html[data-cadence-effect].
      A finish on top of any color theme. Rims and glows follow the accent
@@ -168,12 +202,16 @@
 
   html[data-cadence-effect='glass'] .cadence-sidebar {
     background-image: linear-gradient(180deg, var(--fx-sheen), transparent 35%);
-    box-shadow: inset -1px 0 0 var(--fx-rim);
+    box-shadow:
+      1px 0 0 color-mix(in srgb, var(--fx-rim) 35%, transparent),
+      14px 0 32px -18px var(--fx-glow);
   }
 
   html[data-cadence-effect='glass'] .cadence-app-header {
     background-image: linear-gradient(180deg, var(--fx-sheen), transparent);
-    box-shadow: inset 0 -1px 0 var(--fx-rim);
+    box-shadow:
+      0 1px 0 color-mix(in srgb, var(--fx-rim) 35%, transparent),
+      0 14px 32px -18px var(--fx-glow);
   }
 
   html[data-cadence-effect='glass'] [role='dialog'] {
@@ -242,11 +280,15 @@
   }
 
   html[data-cadence-effect='neon'] .cadence-sidebar {
-    box-shadow: inset -1px 0 0 color-mix(in srgb, var(--fx-neon) 55%, transparent);
+    box-shadow:
+      1px 0 0 color-mix(in srgb, var(--fx-neon) 30%, transparent),
+      10px 0 28px -14px color-mix(in srgb, var(--fx-neon) 45%, transparent);
   }
 
   html[data-cadence-effect='neon'] .cadence-app-header {
-    box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--fx-neon) 55%, transparent);
+    box-shadow:
+      0 1px 0 color-mix(in srgb, var(--fx-neon) 30%, transparent),
+      0 10px 28px -14px color-mix(in srgb, var(--fx-neon) 45%, transparent);
   }
 
   html[data-cadence-effect='neon'] [role='dialog'] {
@@ -320,17 +362,13 @@
   }
 
   html[data-cadence-effect='embossed'] .cadence-app-header {
-    position: relative;
-    z-index: 1;
     box-shadow:
       inset 0 1px 0 var(--fx-bevel-hi),
       0 4px 12px -4px var(--fx-drop-deep);
   }
 
   html[data-cadence-effect='embossed'] .cadence-sidebar {
-    box-shadow:
-      inset -1px 0 0 var(--fx-bevel-hi),
-      6px 0 16px -8px var(--fx-drop-deep);
+    box-shadow: 8px 0 20px -10px var(--fx-drop-deep);
   }
 
   html[data-cadence-effect='embossed'] [role='dialog'] {
