@@ -820,17 +820,26 @@ service cloud.firestore {
     }
 
     // Who may change a checklist item. An item assigned to someone can only be ticked by that
-    // person or by someone who can assign (owner, managers, admins), so nobody signs for a
-    // teammate. Unassigned items keep the old rule (anyone who can edit tasks).
-    function canUpdateSubtask(boardId, data, prev) {
+    // person, by the parent task's assignee or reviewer (the student collecting and counting,
+    // e.g. permission slips), or by someone who can assign (owner, managers, admins), so an
+    // ordinary teammate cannot tick it for them. Unassigned items keep the old rule (anyone
+    // who can edit tasks).
+    function canTickAssignedSubtask(boardId, taskId, assignee) {
+      let task = get(/databases/$(database)/documents/boards/$(boardId)/tasks/$(taskId)).data;
+      let me = request.auth.uid;
+      return ((assignee == me || task.get('assigneeId', '') == me || task.get('reviewerId', '') == me)
+          && canAccessBoard(boardId))
+        || canAssignOnBoard(boardId);
+    }
+
+    function canUpdateSubtask(boardId, taskId, data, prev) {
       let keys = data.diff(prev).affectedKeys();
       let assignee = prev.get('assigneeId', '');
       let active = isAdmin() || isBoardActive(boardId);
       return active && (
         (keys.hasOnly(['completed', 'updatedAt']) && (
           (assignee == '' && (isAdmin() || canEditTasksOnBoard(boardId)))
-          || (assignee != '' && assignee == request.auth.uid && canAccessBoard(boardId))
-          || (assignee != '' && canAssignOnBoard(boardId))
+          || (assignee != '' && canTickAssignedSubtask(boardId, taskId, assignee))
         ))
         || ((keys.hasOnly(['title', 'updatedAt']) || keys.hasOnly(['position', 'updatedAt']))
           && (isAdmin() || canEditTasksOnBoard(boardId)))
@@ -1573,7 +1582,7 @@ service cloud.firestore {
             && (!('createdBy' in existing()) || incoming().createdBy == existing().createdBy)
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
-            && canUpdateSubtask(boardId, incoming(), existing());
+            && canUpdateSubtask(boardId, taskId, incoming(), existing());
 
           allow delete: if isAllowedWorkspaceUser()
             && isValidId(boardId)

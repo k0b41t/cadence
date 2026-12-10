@@ -1113,6 +1113,32 @@ async function runTests() {
   await assertSucceeds(tick(dbCreator, 'sub_v', true));
   await assertFails(tick(dbViewer, 'sub_c', true));
   await assertSucceeds(tick(dbContrib, 'sub_c', true));
+  // The task's assignee (collecting the slips) and reviewer (counting them) can tick members' items.
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'boards', 'board_1', 'tasks', 'task_slips'), {
+      id: 'task_slips', boardId: 'board_1', columnId: 'col_1', ownerId: CREATOR.uid, createdBy: CREATOR.uid,
+      assigneeId: MEMBER_CONTRIB.uid, reviewerId: '', title: 'Permission slips', description: '',
+      priority: 'medium', position: 5000, tags: [], dueDate: '', completed: false,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(ctx.firestore(), 'boards', 'board_1', 'tasks', 'task_slips', 'subtasks', 'slip_v'), {
+      ...newSub('slip_v', CREATOR.uid, MEMBER_VIEWER.uid), taskId: 'task_slips',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+  });
+  const slip = (db: any, completed: boolean) =>
+    updateDoc(doc(db, 'boards', 'board_1', 'tasks', 'task_slips', 'subtasks', 'slip_v'), { completed, updatedAt: serverTimestamp() });
+  const setSlipTask = (assigneeId: string, reviewerId: string) =>
+    testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'boards', 'board_1', 'tasks', 'task_slips'), { assigneeId, reviewerId });
+    });
+  await assertSucceeds(slip(dbContrib, true)); // task assignee
+  await setSlipTask('', MEMBER_CONTRIB.uid);
+  await assertSucceeds(slip(dbContrib, false)); // task reviewer
+  await setSlipTask('', LONER.uid);
+  await assertFails(slip(dbContrib, true)); // plain teammate
+  await assertFails(slip(dbLoner, true)); // reviewer who is not on the board
+
   // The assignee cannot sneak other changes in with the tick.
   await assertFails(
     updateDoc(doc(dbViewer, ...subPath('sub_v')), { completed: false, title: 'Renamed', updatedAt: serverTimestamp() })
