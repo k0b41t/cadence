@@ -36,8 +36,28 @@ rules so one assistant never silently undoes the other's work:
 6. **Leave a handoff note** in the PR description or commit body when you stop
    mid-task or change something the other tool relies on: what changed, what is
    unfinished, and how you verified it (tests, lint, build).
-7. **Never force-push to `main`** or rewrite shared history.
-8. **Do not remove AI Studio scaffolding.** These look unused or odd but AI Studio
+7. **Give the owner console merge commands with every pull request.** The
+   owner merges from the terminal, not the GitHub website. When you open a PR,
+   reply with the PR link and these commands, with the real branch name and PR
+   number filled in:
+
+   ```
+   # Option A: GitHub CLI (if gh is installed and signed in)
+   gh pr merge <number> --merge
+
+   # Option B: plain git
+   git checkout main
+   git pull origin main
+   git fetch origin <branch>
+   git merge --no-ff origin/<branch>
+   git push origin main
+   ```
+
+   GitHub marks the PR as merged once its commits reach `main`. If the merge
+   reports a conflict, tell the owner to run `git merge --abort` and ask the
+   assistant to update the PR, rather than resolving it by hand.
+8. **Never force-push to `main`** or rewrite shared history.
+9. **Do not remove AI Studio scaffolding.** These look unused or odd but AI Studio
    needs them:
    - the `DISABLE_HMR` handling and the `copy-unbundled-src-assets` plugin in
      `vite.config.ts`
@@ -45,7 +65,7 @@ rules so one assistant never silently undoes the other's work:
    - the `firebase-applet-config.json` loader in `src/lib/firebase.ts` (the file
      itself is gitignored and injected by AI Studio)
    - the `@google/genai` and `express` dependencies in `package.json`
-9. **Update this file** when you add a command, a convention, or a hard-won
+10. **Update this file** when you add a command, a convention, or a hard-won
    lesson. Both assistants read it.
 
 ## This repo is public

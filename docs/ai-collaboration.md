@@ -16,16 +16,38 @@ request). Nothing important should live only inside one tool.
    shows up on `main` on github.com.
 2. Ask Claude for the next task. Claude starts from GitHub `main`, works on a
    `claude/...` branch, and opens a pull request.
-3. Review and merge the pull request on github.com.
+3. Review the pull request, then merge it from your terminal with the commands
+   Claude gives you (see [Merging from the console](#merging-from-the-console)).
 
 ## Handing off from Claude to AI Studio
 
-1. Merge Claude's pull request on github.com.
+1. Merge Claude's pull request from your terminal.
 2. In AI Studio, pull or re-sync from GitHub **before** asking Gemini for
    anything. If AI Studio's copy is older than `main`, its next push can
    overwrite what Claude did.
 3. Quick check: line 2 of `firestore.rules` in AI Studio should show the same
    build marker as on github.com. If it is lower, AI Studio is stale.
+
+## Merging from the console
+
+Every time an assistant opens a pull request, it should give you the merge
+commands with the branch name and PR number filled in. They look like this:
+
+```
+# With the GitHub CLI
+gh pr merge <number> --merge
+
+# Or with plain git
+git checkout main
+git pull origin main
+git fetch origin <branch>
+git merge --no-ff origin/<branch>
+git push origin main
+```
+
+GitHub marks the pull request as merged once the commits reach `main`. If git
+reports a conflict, run `git merge --abort` and ask the assistant to fix the
+pull request.
 
 ## Firestore rules changes
 
