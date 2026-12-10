@@ -4,10 +4,12 @@
 // can never ship placeholder rules. Run by `npm run deploy:prod`.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { renderRules } from './rules-template.mjs';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+// fileURLToPath, not URL.pathname: the latter gives '/C:/...' on Windows.
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 for (const file of ['.env.local', '.env']) {
   const p = path.join(root, file);
   if (fs.existsSync(p)) dotenv.config({ path: p, quiet: true });
@@ -25,6 +27,8 @@ try {
   console.log(`Wrote build/firestore.rules (${marker.replace(/^\/\/\s*/, '')})`);
 } catch (err) {
   console.error(`\nCould not build Firestore rules:\n${err.message}\n`);
-  console.error('Set VITE_BOOTSTRAP_ADMIN_EMAIL and VITE_SCHOOL_DOMAIN in .env.local (see .env.example).');
+  if (/VITE_/.test(err.message)) {
+    console.error('Set VITE_BOOTSTRAP_ADMIN_EMAIL and VITE_SCHOOL_DOMAIN in .env.local (see .env.example).');
+  }
   process.exit(1);
 }
