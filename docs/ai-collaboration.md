@@ -87,7 +87,7 @@ Add any rule both assistants should follow to `AGENTS.md`. `CLAUDE.md` and
 
 ## Loose ends and ideas
 
-State at the end of 2026-12-10 (rules `r13`).
+State at the end of 2026-12-10 (rules `r14`).
 
 **Do soon**
 
@@ -113,6 +113,11 @@ State at the end of 2026-12-10 (rules `r13`).
   prerequisite gate on boards set up under r10.
 
 **Ideas for later**
+
+- Checklist assignments notify through the in-app bell only. Email or phone
+  push would need a server (Cloud Functions on the paid plan).
+- Chat @mentions could move into the same per-user inbox later, so they stop
+  depending on a listener for every board's chat.
 
 - Sync color themes and fonts to the student's account, as Effects already are
   (needs a rules change).

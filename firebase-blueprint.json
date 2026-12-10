@@ -1021,6 +1021,24 @@
         "updatedAt"
       ]
     },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Rules r14. A note in one user's inbox saying a teammate assigned them a checklist item. The document id is the checklist item's id. Only the recipient can read or delete it; nobody can edit it.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Same as the checklist item (subtask) id." },
+        "userId": { "type": "string", "description": "Recipient UID; must equal the path's userId and the item's assigneeId." },
+        "kind": { "type": "string", "enum": ["checklist_assigned"] },
+        "boardId": { "type": "string" },
+        "taskId": { "type": "string" },
+        "taskTitle": { "type": "string", "maxLength": 140 },
+        "itemTitle": { "type": "string", "maxLength": 140 },
+        "actorId": { "type": "string", "description": "UID of the sender; must be the caller." },
+        "actorName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "kind", "boardId", "taskId", "taskTitle", "itemTitle", "actorId", "actorName", "createdAt"]
+    },
     "Subtask": {
       "title": "Subtask",
       "description": "A checklist item inside a Kanban task.",
@@ -1066,6 +1084,12 @@
           "description": "Checklist item text.",
           "minLength": 1,
           "maxLength": 140
+        },
+        "assigneeId": {
+          "type": "string",
+          "description": "Optional (rules r14). Board member this item belongs to; '' or missing means anyone. Set only by people who can assign tasks. If set, only that member, the task's assignee or reviewer, or someone who can assign may tick it.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
         },
         "completed": {
           "type": "boolean",
@@ -1290,6 +1314,10 @@
     "/users/{userId}/boardRefs/{boardId}": {
       "schema": { "$ref": "#/entities/BoardRef" },
       "description": "User-scoped pointers to boards shared with this user."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Per-user inbox for checklist assignments (rules r14)."
     },
     "/boards/{boardId}": {
       "schema": { "$ref": "#/entities/Board" },

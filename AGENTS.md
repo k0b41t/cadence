@@ -113,6 +113,7 @@ Check that it is green before the owner merges.
 | `src/types/kanban.ts` | Shared types, roles, and permission constants |
 | `src/lib/blocked.ts` | Blocked flags: weekday age, 24-hour escalation, notification and stats logic (all client-side) |
 | `src/lib/prerequisites.ts` | Prerequisite links, loop check, and the board's gate column check |
+| `src/lib/checklist.ts` | Who may tick an assigned checklist item; per-member item titles |
 | `src/lib/themePalette.ts`, `src/lib/themeEffects.ts` | Curated color themes (device-only) and UI Effects (glass, neon, embossed, grain, matte; saved on the user profile). Effect styles live in `src/index.css` under `data-cadence-effect` |
 | `firestore.rules` | All access control, as a template (large; see the limit below) |
 | `scripts/build-rules.mjs` | Fills the rules template into `build/firestore.rules` for deploy |
@@ -125,7 +126,7 @@ Check that it is green before the owner merges.
 
 Read this first if you are picking the repo up cold. Check `git log` for anything newer.
 
-- **Rules build marker: `2026-12-10-r13`.** If your copy shows a lower number, it is stale.
+- **Rules build marker: `2026-12-10-r14`.** If your copy shows a lower number, it is stale.
 - **Merged so far:** PRs 1-4 (rules expression-limit fix, chat delete fix, build marker,
   AI docs), 5-6 (shared AI rules, console merge commands), 7 (`.env.local` config,
   rules headroom script, activity log, PR links, @mentions, sprints + story points,
@@ -133,6 +134,13 @@ Read this first if you are picking the repo up cold. Check `git log` for anythin
   prerequisites), 10 (WebP backgrounds), 11 (prerequisite gate in rules, r11),
   12 (Black Glass theme, UI Effects, r12), and the PR that adds this section
   (blurple Black Glass, Embossed effect, r13).
+- **Checklist assignees (r14):** checklist items can belong to one board member
+  (`subtasks.assigneeId`), set by people who can assign tasks. Only that member,
+  the task's assignee or reviewer, or a manager can tick an assigned item
+  (`canTickSubtask` in `src/lib/checklist.ts` mirrors the rule). Assigning drops a
+  note in the member's inbox, `users/{uid}/notifications/{subtaskId}`, which the
+  bell's Mentions tab shows. That inbox is the only place one user writes into
+  another user's area; keep its create rule tied to a real assignment.
 - **Owner setup:** the owner deploys from Windows with `npm run deploy:prod` after
   `git pull` on `main`. Their gitignored `.env.local` holds the `VITE_FIREBASE_*`
   values plus `VITE_BOOTSTRAP_ADMIN_EMAIL` and `VITE_SCHOOL_DOMAIN` (see

@@ -89,3 +89,11 @@ A board may carry `prereqGateColumnId` and `prereqGatedColumnIds`: the gate colu
 ## 9. Appearance on the user profile (rules r12, r13)
 
 `/users/{uid}` may carry `effect`, one of `none`, `glass`, `neon`, `embossed`, `grain`, `matte`. Only the owner writes it, in the same update group as `theme` (alone or together, plus `updatedAt`). Color themes and fonts are not stored in Firestore.
+
+## 10. Assigned checklist items and the inbox (rules r14)
+
+A checklist item (`boards/{b}/tasks/{t}/subtasks/{s}`) may carry `assigneeId` (`''` or a board person, checked like a task assignee). Setting or changing it needs the assign right (board owner, admins, members with `role == 'manager'` or `canAssignTasks`), on create and in its own update group (`assigneeId`, `updatedAt`).
+
+**Ticking:** an unassigned item can be ticked by anyone who can edit tasks (unchanged). An assigned item can be ticked only by its assignee, the parent task's assignee or reviewer (for example the student collecting permission slips and the one counting them), or someone with the assign right. Assignees, task assignees and reviewers must still be able to access the board. The board must be active unless the caller is an admin.
+
+**Inbox:** `users/{uid}/notifications/{subtaskId}` holds notes of kind `checklist_assigned`. Any whitelisted user who can access the board may create one, but only for a checklist item whose `assigneeId` is that `uid`, with `actorId == request.auth.uid`, never for themselves, with a fixed key set and `createdAt == request.time`. Its id is the item's id, so each item notifies its assignee at most once (creates cannot overwrite). Only the recipient can get, list or delete notes; nobody can update them. Copying a board or importing it drops checklist assignees.
