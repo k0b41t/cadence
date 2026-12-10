@@ -8,6 +8,7 @@ import {
   Columns3,
   Copy,
   Menu,
+  History,
   MessageSquare,
   PanelLeftOpen,
   Plus,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import { AccessDeniedView } from './components/AccessDeniedView';
 import { AdminPage } from './components/AdminPage';
+import { ActivityModal } from './components/ActivityModal';
 import { AllChatsModal } from './components/AllChatsModal';
 import { BoardModal } from './components/BoardModal';
 import { CalendarTimelineView } from './components/CalendarTimelineView';
@@ -280,6 +282,7 @@ function WorkspaceApp() {
   } | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [allChatsOpen, setAllChatsOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
   const [joinModalState, setJoinModalState] = useState<{
@@ -1076,7 +1079,8 @@ function WorkspaceApp() {
       taskToMove.id,
       targetColumnId,
       nextPosition,
-      taskToMove.columnId !== targetColumnId
+      taskToMove.columnId !== targetColumnId,
+      taskToMove.title
     );
   };
 
@@ -1128,7 +1132,7 @@ function WorkspaceApp() {
     const maxPos = targetColTasks.reduce((m, t) => Math.max(m, t.position), 0);
     const nextPos = Math.min(LIMITS.POSITION_MAX, maxPos + 1000);
 
-    await moveTask(boardId, task.id, targetColumn.id, nextPos, true);
+    await moveTask(boardId, task.id, targetColumn.id, nextPos, true, task.title);
 
     setAutoMoveToast({
       id: `${task.id}-${Date.now()}`,
@@ -1382,6 +1386,18 @@ function WorkspaceApp() {
                 <span className="text-[11px] leading-none">{allMessages.length}</span>
               )}
             </button>
+
+            {workspacePage !== 'admin' && activeBoard && (
+              <button
+                type="button"
+                onClick={() => setActivityOpen(true)}
+                aria-label="Board activity"
+                title="Board activity: who changed what"
+                className="inline-flex items-center gap-1 p-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <History className="w-4 h-4 shrink-0" />
+              </button>
+            )}
 
             {workspacePage !== 'admin' && activeBoard && (
               <button
@@ -1764,7 +1780,7 @@ function WorkspaceApp() {
                 setSelectedTaskId(task.id);
               }}
               onToggleTaskComplete={(task) =>
-                toggleTaskCompleted(activeBoard.id, task.id, !task.completed)
+                toggleTaskCompleted(activeBoard.id, task.id, !task.completed, task.title)
               }
             />
           ) : (
@@ -1804,7 +1820,7 @@ function WorkspaceApp() {
                       setSelectedTaskId(task.id);
                     }}
                     onToggleTaskComplete={(task) =>
-                      toggleTaskCompleted(activeBoard.id, task.id, !task.completed)
+                      toggleTaskCompleted(activeBoard.id, task.id, !task.completed, task.title)
                     }
                     onToggleSubtask={(task, sub) => void handleToggleSubtask(task, sub)}
                     onQuickCreateTask={handleQuickCreateTask}
@@ -1925,6 +1941,20 @@ function WorkspaceApp() {
           allTasks={allTasks}
           onOpenTask={handleOpenTaskFromNotification}
           onClose={() => setNotificationsOpen(false)}
+        />
+      )}
+
+      {activityOpen && activeBoard && (
+        <ActivityModal
+          board={activeBoard}
+          columns={columns}
+          tasks={tasks}
+          members={members}
+          onOpenTask={(boardId, taskId) => {
+            setActivityOpen(false);
+            void handleOpenTaskFromNotification(boardId, taskId);
+          }}
+          onClose={() => setActivityOpen(false)}
         />
       )}
 

@@ -5,7 +5,9 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -17,7 +19,7 @@ import {
 import type { ParsedImportedBoard } from './boardImport';
 import { isValidBoardBackgroundUrl, normalizeBoardBackgroundUrl } from './boardBackgrounds';
 import { isValidColumnColorValue, normalizeColumnColorValue } from './colorUtils';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   ALLOWED_SELF_JOIN_DOMAIN,
   BOARD_TEMPLATES,
@@ -56,6 +58,8 @@ import {
   type UserProfile,
   type WhitelistAccessStatus,
   type WhitelistEntry,
+  type ActivityAction,
+  type ActivityEntry,
 } from '../types/kanban';
 
 export function getTodayDateKey(): string {
@@ -1724,6 +1728,18 @@ export async function deleteBoard(boardId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, `boards/${boardId}/messages`);
   }
 
+  // Delete the board's activity log
+  try {
+    const activitySnaps = await getDocs(collection(db, 'boards', boardId, 'activity'));
+    for (let i = 0; i < activitySnaps.docs.length; i += 400) {
+      const actBatch = writeBatch(db);
+      activitySnaps.docs.slice(i, i + 400).forEach((a) => actBatch.delete(a.ref));
+      await actBatch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `boards/${boardId}/activity`);
+  }
+
   // Delete all pending member notices
   try {
     const pendingSnaps = await getDocs(collection(db, 'boards', boardId, 'pendingMembers'));
@@ -1902,6 +1918,60 @@ export async function deleteColumnAndHandleTasks(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Activity log (boards/{boardId}/activity)
+// ---------------------------------------------------------------------------
+
+/**
+ * Records who changed what on a board. Best effort: a failed log write never
+ * blocks or undoes the change itself, it only logs a console warning.
+ */
+export async function logActivity(
+  boardId: string,
+  action: ActivityAction,
+  task: { id: string; title?: string },
+  detail = ''
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  try {
+    const id = generateId('act');
+    await setDoc(doc(db, 'boards', boardId, 'activity', id), {
+      id,
+      boardId,
+      actorId: user.uid,
+      actorName: sanitizeText(user.displayName || user.email?.split('@')[0] || 'Team member', 80) || 'Team member',
+      action,
+      taskId: task.id,
+      taskTitle: sanitizeText(task.title ?? '', LIMITS.TASK_TITLE_MAX),
+      detail: sanitizeText(detail, LIMITS.ACTIVITY_DETAIL_MAX),
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.warn('[cadence] Could not record activity', action, error);
+  }
+}
+
+/** Newest-first activity for one board, capped at LIMITS.ACTIVITY_FEED_MAX entries. */
+export function subscribeBoardActivity(
+  boardId: string,
+  onData: (entries: ActivityEntry[]) => void,
+  onError?: (message: string) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(
+      collection(db, 'boards', boardId, 'activity'),
+      orderBy('createdAt', 'desc'),
+      limit(LIMITS.ACTIVITY_FEED_MAX)
+    ),
+    (snapshot) => onData(snapshot.docs.map((d) => d.data() as ActivityEntry)),
+    (error) => {
+      console.warn('[cadence] Activity feed unavailable', error);
+      onError?.('Activity is unavailable right now.');
+    }
+  );
+}
+
 export async function createTask(
   actorUid: string,
   board: Board,
@@ -1959,6 +2029,7 @@ export async function createTask(
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
+  void logActivity(board.id, 'created', { id: taskId, title: cleanTitle });
   return taskId;
 }
 
@@ -1967,7 +2038,8 @@ export async function moveTask(
   taskId: string,
   columnId: string,
   position: number,
-  columnChanged = true
+  columnChanged = true,
+  taskTitle?: string
 ): Promise<void> {
   assertValidId(boardId, 'boardId');
   assertValidId(taskId, 'taskId');
@@ -1986,6 +2058,9 @@ export async function moveTask(
     await updateDoc(doc(db, 'boards', boardId, 'tasks', taskId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+  if (columnChanged) {
+    void logActivity(boardId, 'moved', { id: taskId, title: taskTitle }, columnId);
   }
 }
 
@@ -2040,12 +2115,14 @@ export async function updateTaskDetails(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+  void logActivity(boardId, 'edited', { id: taskId, title: cleanTitle });
 }
 
 export async function toggleTaskCompleted(
   boardId: string,
   taskId: string,
-  completed: boolean
+  completed: boolean,
+  taskTitle?: string
 ): Promise<void> {
   assertValidId(boardId, 'boardId');
   assertValidId(taskId, 'taskId');
@@ -2060,6 +2137,7 @@ export async function toggleTaskCompleted(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+  void logActivity(boardId, completed ? 'completed' : 'reopened', { id: taskId, title: taskTitle });
 }
 
 export async function toggleTaskNotifications(
@@ -2084,7 +2162,8 @@ export async function toggleTaskNotifications(
 export async function updateTaskAssignee(
   boardId: string,
   taskId: string,
-  assigneeId: string
+  assigneeId: string,
+  taskTitle?: string
 ): Promise<void> {
   assertValidId(boardId, 'boardId');
   assertValidId(taskId, 'taskId');
@@ -2101,12 +2180,14 @@ export async function updateTaskAssignee(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+  void logActivity(boardId, 'assigned', { id: taskId, title: taskTitle }, assigneeId);
 }
 
 export async function updateTaskReviewer(
   boardId: string,
   taskId: string,
-  reviewerId: string
+  reviewerId: string,
+  taskTitle?: string
 ): Promise<void> {
   assertValidId(boardId, 'boardId');
   assertValidId(taskId, 'taskId');
@@ -2123,13 +2204,15 @@ export async function updateTaskReviewer(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+  void logActivity(boardId, 'reviewer_set', { id: taskId, title: taskTitle }, reviewerId);
 }
 
 export async function toggleTaskReviewed(
   boardId: string,
   taskId: string,
   reviewed: boolean,
-  actorUid: string
+  actorUid: string,
+  taskTitle?: string
 ): Promise<void> {
   assertValidId(boardId, 'boardId');
   assertValidId(taskId, 'taskId');
@@ -2146,9 +2229,10 @@ export async function toggleTaskReviewed(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+  void logActivity(boardId, reviewed ? 'reviewed' : 'unreviewed', { id: taskId, title: taskTitle });
 }
 
-export async function deleteTask(boardId: string, taskId: string): Promise<void> {
+export async function deleteTask(boardId: string, taskId: string, taskTitle?: string): Promise<void> {
   assertValidId(boardId, 'boardId');
   assertValidId(taskId, 'taskId');
 
@@ -2184,6 +2268,7 @@ export async function deleteTask(boardId: string, taskId: string): Promise<void>
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+  void logActivity(boardId, 'deleted', { id: taskId, title: taskTitle });
 }
 
 export async function createSubtask(

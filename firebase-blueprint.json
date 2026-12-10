@@ -1070,6 +1070,23 @@
       },
       "required": ["id", "boardId", "taskId", "ownerId", "title", "completed", "position", "createdAt", "updatedAt"]
     },
+    "ActivityEntry": {
+      "title": "ActivityEntry",
+      "type": "object",
+      "description": "Append-only record of a task change on a board, written by the app after the change. actorId must be the signed-in user.",
+      "properties": {
+        "id": { "type": "string" },
+        "boardId": { "type": "string" },
+        "actorId": { "type": "string", "description": "UID of the user who made the change" },
+        "actorName": { "type": "string", "maxLength": 80 },
+        "action": { "type": "string", "enum": ["created", "moved", "edited", "completed", "reopened", "assigned", "reviewer_set", "reviewed", "unreviewed", "deleted"] },
+        "taskId": { "type": "string" },
+        "taskTitle": { "type": "string", "maxLength": 140 },
+        "detail": { "type": "string", "maxLength": 200, "description": "Target column id (moved) or user id (assigned, reviewer_set)" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boardId", "actorId", "actorName", "action", "taskId", "taskTitle", "detail", "createdAt"]
+    },
     "TaskMessage": {
       "title": "TaskMessage",
       "description": "A persistent chat log message attached to a Kanban task.",
@@ -1267,6 +1284,10 @@
     "/boards/{boardId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/TaskMessage" },
       "description": "Task chat log messages belonging to a Kanban board and linked to a task."
+    },
+    "/boards/{boardId}/activity/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityEntry" },
+      "description": "Board activity log: who created, moved, edited, assigned, reviewed or deleted which task."
     },
     "/boardBackgrounds/{backgroundId}": {
       "schema": { "$ref": "#/entities/BoardBackground" },

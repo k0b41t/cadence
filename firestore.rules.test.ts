@@ -837,6 +837,30 @@ async function runTests() {
   await assertFails(deleteDoc(doc(dbViewer, 'boards', 'board_1', 'messages', 'msg_other')));
   await assertSucceeds(deleteDoc(doc(dbManager, 'boards', 'board_1', 'messages', 'msg_other')));
 
+  // Activity log (rules r6): members log their own changes; entries are append-only.
+  const activity = (id: string, actorId: string, extra: Record<string, unknown> = {}) => ({
+    id, boardId: 'board_1', actorId, actorName: 'Someone', action: 'moved', taskId: 'task_1',
+    taskTitle: 'Existing Task', detail: 'col_1', createdAt: serverTimestamp(), ...extra,
+  });
+  const STRANGER = { uid: 'stranger_s', email: 'stranger@example.com' };
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'whitelist', STRANGER.email), {
+      email: STRANGER.email, label: 'Test Cohort', active: true, canCreateBoards: false,
+      addedBy: ADMIN.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+  });
+  const dbStranger = testEnv.authenticatedContext(STRANGER.uid, { email: STRANGER.email, email_verified: true }).firestore();
+  await assertSucceeds(setDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_1'), activity('act_1', MEMBER_CONTRIB.uid)));
+  await assertSucceeds(getDocs(collection(dbViewer, 'boards', 'board_1', 'activity')));
+  await assertFails(getDocs(collection(dbStranger, 'boards', 'board_1', 'activity')));
+  await assertFails(setDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_2'), activity('act_2', CREATOR.uid)));
+  await assertFails(setDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_3'), activity('act_3', MEMBER_CONTRIB.uid, { action: 'hacked' })));
+  await assertFails(setDoc(doc(dbStranger, 'boards', 'board_1', 'activity', 'act_4'), activity('act_4', STRANGER.uid)));
+  await assertFails(setDoc(doc(dbContrib, 'boards', 'board_archived', 'activity', 'act_5'), { ...activity('act_5', MEMBER_CONTRIB.uid), boardId: 'board_archived' }));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_1'), { detail: 'rewritten' }));
+  await assertFails(deleteDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_1')));
+  await assertSucceeds(deleteDoc(doc(dbCreator, 'boards', 'board_1', 'activity', 'act_1')));
+
   await testEnv.cleanup();
 }
 

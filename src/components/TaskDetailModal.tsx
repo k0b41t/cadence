@@ -397,7 +397,7 @@ export function TaskDetailModal({
       if (columnId !== task.columnId) {
         const targetColTasks = allTasks.filter((t) => t.columnId === columnId);
         const maxPos = targetColTasks.reduce((m, t) => Math.max(m, t.position), 0);
-        await moveTask(board.id, task.id, columnId, maxPos + 1000, true);
+        await moveTask(board.id, task.id, columnId, maxPos + 1000, true, task.title);
       }
       await updateTaskDetails(board.id, task.id, {
         title,
@@ -442,7 +442,7 @@ export function TaskDetailModal({
     if (!canDeleteTasks || saving) return;
     setSaving(true);
     try {
-      await deleteTask(board.id, task.id);
+      await deleteTask(board.id, task.id, task.title);
       onClose();
     } catch (err) {
       setErrorMsg(
@@ -492,7 +492,7 @@ export function TaskDetailModal({
     setAssigneeError(null);
     setErrorMsg(null);
     try {
-      await updateTaskAssignee(board.id, task.id, nextAssigneeId);
+      await updateTaskAssignee(board.id, task.id, nextAssigneeId, task.title);
     } catch (err) {
       setAssigneeId(prevAssigneeId);
       const formatted = formatTaskMutationError(err, 'Unable to update assignee.', {
@@ -518,7 +518,7 @@ export function TaskDetailModal({
     setReviewError(null);
     setErrorMsg(null);
     try {
-      await updateTaskReviewer(board.id, task.id, nextReviewerId);
+      await updateTaskReviewer(board.id, task.id, nextReviewerId, task.title);
     } catch (err) {
       setReviewerId(prevReviewerId);
       const formatted = formatTaskMutationError(err, 'Unable to assign reviewer.', {
@@ -550,7 +550,7 @@ export function TaskDetailModal({
     setReviewError(null);
     setErrorMsg(null);
     try {
-      await toggleTaskReviewed(board.id, task.id, nextReviewed, uid);
+      await toggleTaskReviewed(board.id, task.id, nextReviewed, uid, task.title);
     } catch (err) {
       setReviewed(prevReviewed);
       setReviewedAt(prevReviewedAt);

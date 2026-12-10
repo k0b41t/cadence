@@ -54,3 +54,7 @@ A non-admin task update must change keys from exactly one group (plus `updatedAt
 
 Admins may change any mutable field in one write. New task fields should get their own group so the heaviest writes stay under the 1,000-expression limit (`npm run test:rules` measures the headroom).
 
+## 4. Activity log (rules r6)
+
+`/boards/{boardId}/activity/{activityId}` is an append-only log the app writes after each task change (created, moved, edited, completed/reopened, assigned, reviewer set, reviewed, deleted). Anyone who can access the board can read it. A whitelisted user with board access can add entries only as themselves (`actorId == request.auth.uid`, `createdAt == request.time`) on an active board. Nobody can edit an entry. Only the board owner or an admin can delete entries (used when a board is deleted). The log shows who made a change; because the app writes it, it is a teaching aid, not a tamper-proof audit trail.
+

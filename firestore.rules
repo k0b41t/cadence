@@ -1,5 +1,5 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-10-r5 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-10-r6 (deploy check marker; comment only, no effect on access)
 // Template: the admin-email and school-domain placeholders below are filled from .env.local
 // by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
@@ -701,6 +701,20 @@ service cloud.firestore {
         && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data, boardId, activityId) {
+      return data.keys().hasAll(['id', 'boardId', 'actorId', 'actorName', 'action', 'taskId', 'taskTitle', 'detail', 'createdAt'])
+        && data.keys().hasOnly(['id', 'boardId', 'actorId', 'actorName', 'action', 'taskId', 'taskTitle', 'detail', 'createdAt'])
+        && data.id == activityId
+        && data.boardId == boardId
+        && data.actorId == request.auth.uid
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.action in ['created', 'moved', 'edited', 'completed', 'reopened', 'assigned', 'reviewer_set', 'reviewed', 'unreviewed', 'deleted']
+        && isValidId(data.taskId)
+        && data.taskTitle is string && data.taskTitle.size() <= 140
+        && data.detail is string && data.detail.size() <= 200
+        && data.createdAt == request.time;
     }
 
     // -------------------------------------------------------------------------
@@ -1412,6 +1426,27 @@ service cloud.firestore {
           // Members who may delete tasks may also delete that task's chat (deleteTask removes
           // a task's messages before the task itself); everyone else only their own messages.
           && (isAdmin() || (isBoardActive(boardId) && (existing().senderId == request.auth.uid || canDeleteTasksOnBoard(boardId))));
+      }
+
+      // -----------------------------------------------------------------------
+      // Activity log: append-only record of task changes, written by the app
+      // after each change. actorId must be the caller; entries cannot be edited.
+      // Only the board owner or an admin can delete them (board cleanup).
+      // -----------------------------------------------------------------------
+      match /activity/{activityId} {
+        allow get, list: if isSignedIn() && isValidId(boardId) && canAccessBoard(boardId);
+
+        allow create: if isAllowedWorkspaceUser()
+          && isValidId(boardId)
+          && isValidId(activityId)
+          && isValidActivity(incoming(), boardId, activityId)
+          && (isAdmin() || (isBoardActive(boardId) && canAccessBoard(boardId)));
+
+        allow update: if false;
+
+        allow delete: if isAllowedWorkspaceUser()
+          && isValidId(boardId)
+          && (isAdmin() || isBoardOwner(boardId));
       }
     }
   }

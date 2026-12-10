@@ -73,6 +73,8 @@ export const LIMITS = {
   TASK_MILESTONE_TITLE_MAX: 60,
   SUBTASK_TITLE_MAX: 140,
   MESSAGE_TEXT_MAX: 1000,
+  ACTIVITY_DETAIL_MAX: 200,
+  ACTIVITY_FEED_MAX: 150,
   INVITE_LABEL_MAX: 60,
   WHITELIST_LABEL_MAX: 80,
   CODE_LENGTH: 8,
@@ -556,6 +558,35 @@ export interface TaskMessage {
   text: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
+}
+
+export type ActivityAction =
+  | 'created'
+  | 'moved'
+  | 'edited'
+  | 'completed'
+  | 'reopened'
+  | 'assigned'
+  | 'reviewer_set'
+  | 'reviewed'
+  | 'unreviewed'
+  | 'deleted';
+
+/**
+ * One entry in a board's activity log (boards/{boardId}/activity). Written by the
+ * app after a task change succeeds. The rules guarantee actorId is the signed-in
+ * user; `detail` holds a column id (moved) or user id (assigned, reviewer_set).
+ */
+export interface ActivityEntry {
+  id: string;
+  boardId: string;
+  actorId: string;
+  actorName: string;
+  action: ActivityAction;
+  taskId: string;
+  taskTitle: string;
+  detail: string;
+  createdAt: Timestamp | null;
 }
 
 export type BoardTemplate = 'standard' | 'engineering' | 'minimal';
