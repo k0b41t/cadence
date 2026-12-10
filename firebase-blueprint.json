@@ -219,7 +219,7 @@
         "effect": {
           "type": "string",
           "description": "Optional UI Effect layered over the color theme.",
-          "enum": ["none", "glass", "neon", "grain", "matte"]
+          "enum": ["none", "glass", "neon", "embossed", "grain", "matte"]
         },
         "createdAt": {
           "type": "string",

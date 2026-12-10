@@ -2,7 +2,7 @@
 // `html[data-cadence-effect]`). Saved on the user's profile so it follows a
 // student to any device; localStorage only caches it for the first paint.
 
-export const UI_EFFECTS = ['none', 'glass', 'neon', 'grain', 'matte'] as const;
+export const UI_EFFECTS = ['none', 'glass', 'neon', 'embossed', 'grain', 'matte'] as const;
 export type UiEffect = (typeof UI_EFFECTS)[number];
 
 export interface EffectOption {
@@ -22,6 +22,11 @@ export const EFFECT_OPTIONS: EffectOption[] = [
     id: 'neon',
     name: 'Neon',
     description: 'Glowing outlines, buttons and focus rings in your accent color',
+  },
+  {
+    id: 'embossed',
+    name: 'Embossed',
+    description: 'Raised, beveled cards and buttons that pop off the screen and lift on hover',
   },
   { id: 'grain', name: 'Grain', description: 'A soft film-grain texture over the whole app' },
   {

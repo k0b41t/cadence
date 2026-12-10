@@ -85,3 +85,7 @@ Tasks may carry `prerequisiteIds`, at most **5** tasks that must be done first (
 A board may carry `prereqGateColumnId` and `prereqGatedColumnIds`: the gate column and every column after it, in board order, so the list's last entry is the board's last column. Board Managers, the board owner and admins set both together on an active board, in a write that changes nothing else; the list must start with the gate column, and both are empty when there is no gate. The app rewrites the list whenever a Board Manager has the board open and the columns have changed.
 
 **Gate:** a member without `canManageColumns` may move a task that has prerequisites into a column in `prereqGatedColumnIds` only if every prerequisite is done: `completed == true`, in the board's last column, or deleted. Board Managers, the board owner and admins may override it. Until a manager opens the board after r11 is deployed, a board whose gate was set under r10 has no list, so only the app enforces its gate.
+
+## 9. Appearance on the user profile (rules r12, r13)
+
+`/users/{uid}` may carry `effect`, one of `none`, `glass`, `neon`, `embossed`, `grain`, `matte`. Only the owner writes it, in the same update group as `theme` (alone or together, plus `updatedAt`). Color themes and fonts are not stored in Firestore.
