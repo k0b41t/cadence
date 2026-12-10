@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEven
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   ArrowRight,
+  AlertOctagon,
+  BarChart3,
   AtSign,
   Bell,
   CalendarDays,
@@ -28,6 +30,7 @@ import { AccessDeniedView } from './components/AccessDeniedView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { KanbanColumn } from './components/KanbanColumn';
 import {
+  BlockStatsModal,
   ActivityModal,
   AdminPage,
   AllChatsModal,
@@ -47,6 +50,9 @@ import { Sidebar } from './components/Sidebar';
 import { SignInView } from './components/SignInView';
 import { buildTaskNotifications } from './lib/notifications';
 import { getMentionsSeenAt, mentionsOf } from './lib/mentions';
+import { buildBlockedAlerts, getBlockedSeenAt } from './lib/blocked';
+import { BlockedStrip } from './components/BlockedStrip';
+import { buildUnlockedItems, checkPrereqGate, getSeenUnlockKeys, getWaitingState } from './lib/prerequisites';
 import { sprintProgress } from './lib/sprints';
 import { resolveSafeBoardBackgroundUrl } from './lib/boardBackgrounds';
 import { auth } from './lib/firebase';
@@ -81,6 +87,7 @@ import {
   subscribeBoardMembers,
   subscribeBoardMessages,
   subscribeSprints,
+  subscribeMyBoardRoles,
   subscribeBoardSubtasks,
   subscribeColumns,
   subscribeMyWhitelistEntry,
@@ -102,6 +109,7 @@ import {
   type Board,
   type BoardBackground,
   type BoardMember,
+  type BoardRole,
   type Column,
   type PendingBoardJoinTarget,
   type Priority,
@@ -293,12 +301,16 @@ function WorkspaceApp() {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [allChatsOpen, setAllChatsOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [blockStatsOpen, setBlockStatsOpen] = useState(false);
   const [sprintsOpen, setSprintsOpen] = useState(false);
   const [sprints, setSprints] = useState<Sprint[]>([]);
   // 'all' | 'backlog' | a sprint id
   const [sprintFilter, setSprintFilter] = useState<string>('all');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [notificationsTab, setNotificationsTab] = useState<'alerts' | 'mentions'>('alerts');
+  const [notificationsTab, setNotificationsTab] = useState<'alerts' | 'mentions' | 'blocked'>('alerts');
+  const [myBoardRoles, setMyBoardRoles] = useState<Record<string, BoardRole>>({});
+  // Re-evaluated every minute so blocked cards escalate while the app is open.
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const [docsOpen, setDocsOpen] = useState(false);
   const [joinModalState, setJoinModalState] = useState<{
     boardId?: string;
@@ -351,7 +363,10 @@ function WorkspaceApp() {
     taskId: string;
     taskTitle: string;
     targetColumnTitle: string;
-    reason: 'move' | 'automove';
+    reason: 'move' | 'automove' | 'prereq';
+    /** Prerequisite gate: how many tasks it waits on, and a manager override. */
+    waitingCount?: number;
+    override?: () => Promise<void>;
   } | null>(null);
 
   useEffect(() => {
@@ -637,6 +652,20 @@ function WorkspaceApp() {
     };
   }, [user, workspaceReady, isBootstrapAdmin]);
 
+  useEffect(() => {
+    const id = window.setInterval(() => setClockNow(Date.now()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // My role on each shared board (for Board Manager blocked-card alerts)
+  useEffect(() => {
+    if (!user || !workspaceReady) {
+      setMyBoardRoles({});
+      return;
+    }
+    return subscribeMyBoardRoles(user.uid, setMyBoardRoles);
+  }, [user, workspaceReady]);
+
   // Keep whitelist status & canCreateBoards permission in sync in real time
   useEffect(() => {
     if (!user || !workspaceReady || isAdmin || !user.email) return;
@@ -921,6 +950,34 @@ function WorkspaceApp() {
     [allTasks, boardMap]
   );
 
+  const blockedAlerts = useMemo(() => {
+    if (!user) return [];
+    const managed = new Set(
+      boards.filter((b) => b.ownerId === user.uid || myBoardRoles[b.id] === 'manager').map((b) => b.id)
+    );
+    return buildBlockedAlerts(allTasks, boardMap, { uid: user.uid, isAdmin, managedBoardIds: managed, now: clockNow });
+  }, [allTasks, boardMap, boards, myBoardRoles, user, isAdmin, clockNow]);
+
+  // My tasks whose prerequisites are all done ("unlocked"), shown in the Blocked tab.
+  const unlockedItems = useMemo(() => {
+    if (!user) return [];
+    const columnsByBoard = new Map(activeBoardId ? [[activeBoardId, columns]] : []);
+    return buildUnlockedItems(allTasks, boardMap, user.uid, columnsByBoard);
+  }, [allTasks, boardMap, user, activeBoardId, columns]);
+
+  const unseenUnlockedCount = useMemo(() => {
+    if (!user || notificationsOpen) return 0;
+    const seen = getSeenUnlockKeys(user.uid);
+    return unlockedItems.filter((u) => !seen.has(u.key)).length;
+  }, [unlockedItems, user, notificationsOpen]);
+
+  // Blocked alerts that are new (raised or escalated) since I last opened the Blocked tab.
+  const unseenBlockedCount = useMemo(() => {
+    if (!user || notificationsOpen) return 0;
+    const seenAt = getBlockedSeenAt(user.uid);
+    return blockedAlerts.filter((b) => b.since > seenAt).length + unseenUnlockedCount;
+  }, [blockedAlerts, user, notificationsOpen, unseenUnlockedCount]);
+
   // Mentions of me newer than the last time I opened the Mentions tab.
   const unseenMentionsCount = useMemo(() => {
     if (!user || notificationsOpen) return 0;
@@ -1064,6 +1121,18 @@ function WorkspaceApp() {
     setDropTarget((prev) => (prev?.columnId === columnId ? null : prev));
   };
 
+  const boardTaskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  const canOverridePrereqGate = isAdmin || effectivePermissions.canManageColumns;
+  const waitingByTask = useMemo(() => {
+    const map: Record<string, { count: number; blocked: number }> = {};
+    for (const t of tasks) {
+      if (!t.prerequisiteIds?.length) continue;
+      const w = getWaitingState(t, boardTaskById, columns);
+      if (w.waitingOn.length) map[t.id] = { count: w.waitingOn.length, blocked: w.blockedUpstream.length };
+    }
+    return map;
+  }, [tasks, boardTaskById, columns]);
+
   const handleDropOnColumn = async (
     e: DragEvent<HTMLElement>,
     targetColumnId: string,
@@ -1097,30 +1166,50 @@ function WorkspaceApp() {
       return;
     }
 
-    const colTasks = tasks
-      .filter((t) => t.columnId === targetColumnId && t.id !== taskToMove.id)
-      .sort((a, b) => a.position - b.position);
-
-    let adjustedIndex = insertIndex;
-    if (taskToMove.columnId === targetColumnId) {
-      const origColTasks = tasks
-        .filter((t) => t.columnId === targetColumnId)
+    const runMove = async () => {
+      const colTasks = tasks
+        .filter((t) => t.columnId === targetColumnId && t.id !== taskToMove.id)
         .sort((a, b) => a.position - b.position);
-      const origIdx = origColTasks.findIndex((t) => t.id === taskToMove.id);
-      if (origIdx !== -1 && origIdx < insertIndex) {
-        adjustedIndex = Math.max(0, insertIndex - 1);
+
+      let adjustedIndex = insertIndex;
+      if (taskToMove.columnId === targetColumnId) {
+        const origColTasks = tasks
+          .filter((t) => t.columnId === targetColumnId)
+          .sort((a, b) => a.position - b.position);
+        const origIdx = origColTasks.findIndex((t) => t.id === taskToMove.id);
+        if (origIdx !== -1 && origIdx < insertIndex) {
+          adjustedIndex = Math.max(0, insertIndex - 1);
+        }
+      }
+
+      const nextPosition = computeInsertPosition(colTasks, adjustedIndex);
+      await moveTask(
+        activeBoardId,
+        taskToMove.id,
+        targetColumnId,
+        nextPosition,
+        taskToMove.columnId !== targetColumnId,
+        taskToMove.title
+      );
+    };
+
+    if (activeBoard && targetColumn) {
+      const gateCheck = checkPrereqGate(taskToMove, targetColumnId, activeBoard, columns, boardTaskById);
+      if (!gateCheck.allowed) {
+        setReviewBlockToast({
+          id: `${taskToMove.id}-${Date.now()}`,
+          taskId: taskToMove.id,
+          taskTitle: taskToMove.title,
+          targetColumnTitle: targetColumn.title,
+          reason: 'prereq',
+          waitingCount: gateCheck.waitingOn.length,
+          override: canOverridePrereqGate ? runMove : undefined,
+        });
+        return;
       }
     }
 
-    const nextPosition = computeInsertPosition(colTasks, adjustedIndex);
-    await moveTask(
-      activeBoardId,
-      taskToMove.id,
-      targetColumnId,
-      nextPosition,
-      taskToMove.columnId !== targetColumnId,
-      taskToMove.title
-    );
+    await runMove();
   };
 
   const handleToggleSubtask = async (
@@ -1161,6 +1250,19 @@ function WorkspaceApp() {
         taskTitle: task.title,
         targetColumnTitle: targetColumn.title,
         reason: 'automove',
+      });
+      return;
+    }
+
+    const autoGate = checkPrereqGate(task, targetColumn.id, activeBoard, columns, boardTaskById);
+    if (!autoGate.allowed) {
+      setReviewBlockToast({
+        id: `${task.id}-${Date.now()}`,
+        taskId: task.id,
+        taskTitle: task.title,
+        targetColumnTitle: targetColumn.title,
+        reason: 'prereq',
+        waitingCount: autoGate.waitingOn.length,
       });
       return;
     }
@@ -1395,12 +1497,14 @@ function WorkspaceApp() {
             <button
               type="button"
               onClick={() => {
-                setNotificationsTab(unseenMentionsCount > 0 ? 'mentions' : 'alerts');
+                setNotificationsTab(unseenBlockedCount > 0 ? 'blocked' : unseenMentionsCount > 0 ? 'mentions' : 'alerts');
                 setNotificationsOpen(true);
               }}
               aria-label="Notifications"
               title={
-                unseenMentionsCount > 0
+                unseenBlockedCount > 0
+                  ? `Notifications (${unseenBlockedCount} new blocked or unlocked card${unseenBlockedCount === 1 ? '' : 's'})`
+                  : unseenMentionsCount > 0
                   ? `Notifications (${unseenMentionsCount} new mention${unseenMentionsCount === 1 ? '' : 's'})`
                   : upcomingNotificationsCount > 0
                     ? `Notifications (${upcomingNotificationsCount} upcoming)`
@@ -1415,6 +1519,12 @@ function WorkspaceApp() {
               <Bell className="w-4 h-4 shrink-0" />
               {upcomingNotificationsCount > 0 && (
                 <span className="text-[11px] leading-none">{upcomingNotificationsCount}</span>
+              )}
+              {unseenBlockedCount > 0 && (
+                <span className="inline-flex items-center gap-0.5 text-[11px] leading-none text-red-700 dark:text-red-300">
+                  <AlertOctagon className="w-3 h-3" />
+                  {unseenBlockedCount}
+                </span>
               )}
               {unseenMentionsCount > 0 && (
                 <span className="inline-flex items-center gap-0.5 text-[11px] leading-none text-blue-700 dark:text-blue-300">
@@ -1446,6 +1556,18 @@ function WorkspaceApp() {
                 className="inline-flex items-center gap-1 p-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <History className="w-4 h-4 shrink-0" />
+              </button>
+            )}
+
+            {workspacePage !== 'admin' && activeBoard && (
+              <button
+                type="button"
+                onClick={() => setBlockStatsOpen(true)}
+                aria-label="Block stats"
+                title="Block stats: how often this team gets blocked and how fast it recovers"
+                className="inline-flex items-center gap-1 p-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <BarChart3 className="w-4 h-4 shrink-0" />
               </button>
             )}
 
@@ -1802,6 +1924,28 @@ function WorkspaceApp() {
           </div>
         )}
 
+        {workspacePage !== 'admin' && activeBoard && (
+          <BlockedStrip
+            tasks={tasks}
+            assigneeNames={assigneeNameMap}
+            now={clockNow}
+            onOpenTask={(task) => {
+              setTaskModalFocusChat(false);
+              setSelectedTaskId(task.id);
+            }}
+            actions={
+              <button
+                type="button"
+                onClick={() => setBlockStatsOpen(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-red-700 dark:text-red-300 hover:underline"
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                Block stats
+              </button>
+            }
+          />
+        )}
+
         {/* Main Workspace Canvas or Admin Page */}
         {workspacePage === 'admin' && isAdmin ? (
           <AdminPage
@@ -1900,6 +2044,12 @@ function WorkspaceApp() {
                         isColumnReviewGated(col) &&
                         !draggedTask.reviewed
                     )}
+                    isPrereqLockedDrop={Boolean(
+                      draggedTask &&
+                        !checkPrereqGate(draggedTask, col.id, activeBoard, columns, boardTaskById).allowed
+                    )}
+                    isPrereqGate={activeBoard.prereqGateColumnId === col.id}
+                    waitingByTask={waitingByTask}
                     onDragStartTask={handleDragStartTask}
                     onDragEndTask={handleDragEndTask}
                     onDragOverColumn={handleDragOverColumn}
@@ -2030,6 +2180,8 @@ function WorkspaceApp() {
           activeBoardCanEdit={effectivePermissions.canEditTasks}
           allTasks={allTasks}
           allMessages={allMessages}
+          blockedAlerts={blockedAlerts}
+          unlockedItems={unlockedItems}
           initialTab={notificationsTab}
           onOpenTask={handleOpenTaskFromNotification}
           onClose={() => setNotificationsOpen(false)}
@@ -2045,6 +2197,10 @@ function WorkspaceApp() {
           canManage={isAdmin || (activeBoard.status === 'active' && effectivePermissions.canManageColumns)}
           onClose={() => setSprintsOpen(false)}
         />
+      )}
+
+      {blockStatsOpen && activeBoard && (
+        <BlockStatsModal board={activeBoard} onClose={() => setBlockStatsOpen(false)} />
       )}
 
       {activityOpen && activeBoard && (
@@ -2115,6 +2271,7 @@ function WorkspaceApp() {
 
       {selectedTask && activeBoard && (
         <TaskDetailModal
+          key={selectedTask.id}
           uid={user.uid}
           senderName={profile?.displayName || user.displayName || 'Team Member'}
           isAdmin={isAdmin}
@@ -2130,6 +2287,11 @@ function WorkspaceApp() {
           canDeleteTasks={effectivePermissions.canDeleteTasks}
           canAssignTasks={effectivePermissions.canAssignTasks}
           roleLabel={effectivePermissions.roleLabel}
+          canManageColumns={effectivePermissions.canManageColumns}
+          onOpenTask={(taskId) => {
+            setTaskModalFocusChat(false);
+            setSelectedTaskId(taskId);
+          }}
           initialFocusChat={taskModalFocusChat}
           onToggleSubtask={handleToggleSubtask}
           onClose={() => {
@@ -2142,6 +2304,7 @@ function WorkspaceApp() {
       {editingColumn && activeBoard && (
         <ColumnSettingsModal
           boardId={activeBoard.id}
+          prereqGateColumnId={activeBoard.prereqGateColumnId ?? ''}
           column={editingColumn}
           columns={columns}
           allTasks={tasks}
@@ -2197,12 +2360,16 @@ function WorkspaceApp() {
             <ShieldAlert className="w-4 h-4 text-amber-400 dark:text-amber-600 shrink-0 mt-0.5" />
             <div className="min-w-0">
               <p className="font-medium truncate">
-                {reviewBlockToast.reason === 'automove'
-                  ? `Checklist done for "${reviewBlockToast.taskTitle}"`
-                  : `"${reviewBlockToast.taskTitle}" needs review first`}
+                {reviewBlockToast.reason === 'prereq'
+                  ? `"${reviewBlockToast.taskTitle}" is waiting on ${reviewBlockToast.waitingCount ?? 0} task${reviewBlockToast.waitingCount === 1 ? '' : 's'}`
+                  : reviewBlockToast.reason === 'automove'
+                    ? `Checklist done for "${reviewBlockToast.taskTitle}"`
+                    : `"${reviewBlockToast.taskTitle}" needs review first`}
               </p>
               <p className="text-slate-300 dark:text-slate-600 mt-0.5">
-                Mark this task as Reviewed before moving to{' '}
+                {reviewBlockToast.reason === 'prereq'
+                  ? 'Finish its prerequisites before moving it to '
+                  : 'Mark this task as Reviewed before moving to '}
                 <span className="font-medium text-white dark:text-slate-950">
                   {reviewBlockToast.targetColumnTitle}
                 </span>
@@ -2222,6 +2389,20 @@ function WorkspaceApp() {
             >
               Open Task
             </button>
+            {reviewBlockToast.override && (
+              <button
+                type="button"
+                onClick={() => {
+                  const run = reviewBlockToast.override;
+                  setReviewBlockToast(null);
+                  void run?.();
+                }}
+                title="Board Manager / teacher override"
+                className="px-2.5 py-1.5 text-xs font-semibold border border-amber-500 text-amber-300 dark:text-amber-700 hover:bg-amber-500/20 rounded-lg transition-colors whitespace-nowrap"
+              >
+                Move anyway
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setReviewBlockToast(null)}

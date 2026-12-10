@@ -63,6 +63,7 @@ import {
   type ActivityEntry,
   type Sprint,
   type SprintStatus,
+  type BlockedReason,
 } from '../types/kanban';
 
 export function getTodayDateKey(): string {
@@ -195,7 +196,15 @@ export function normalizeStoredTask(raw: unknown): Task {
           typeof m.date === 'string'
       )
     : undefined;
-  return { ...task, tags, links, milestones };
+  const blockedMentions = Array.isArray(task.blockedMentions)
+    ? task.blockedMentions.filter((u): u is string => typeof u === 'string' && ID_REGEX.test(u))
+    : undefined;
+  const prerequisiteIds = Array.isArray(task.prerequisiteIds)
+    ? task.prerequisiteIds
+        .filter((id): id is string => typeof id === 'string' && ID_REGEX.test(id) && id !== task.id)
+        .slice(0, LIMITS.TASK_PREREQS_MAX)
+    : undefined;
+  return { ...task, tags, links, milestones, blockedMentions, prerequisiteIds };
 }
 
 function sanitizeTaskMilestones(milestones: TaskMilestone[] | undefined): TaskMilestone[] {
@@ -588,6 +597,25 @@ export function subscribeAccessibleBoards(
     }
     sharedDocUnsubs.clear();
   };
+}
+
+/** The caller's role on each board shared with them (from users/{uid}/boardRefs). */
+export function subscribeMyBoardRoles(
+  uid: string,
+  onData: (roles: Record<string, BoardRole>) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'users', uid, 'boardRefs'), where('userId', '==', uid)),
+    (snapshot) => {
+      const roles: Record<string, BoardRole> = {};
+      snapshot.docs.forEach((d) => {
+        const ref = d.data() as BoardRef;
+        roles[ref.boardId] = ref.role;
+      });
+      onData(roles);
+    },
+    (error) => console.warn('[cadence] Board roles unavailable', error)
+  );
 }
 
 export function subscribeColumns(boardId: string, onData: (columns: Column[]) => void): Unsubscribe {
@@ -1988,6 +2016,141 @@ export function subscribeBoardActivity(
       onError?.('Activity is unavailable right now.');
     }
   );
+}
+
+// ---------------------------------------------------------------------------
+// Blocked flags
+// ---------------------------------------------------------------------------
+
+const BLOCKED_REASON_KEYS: BlockedReason[] = ['teammate', 'technical', 'requirements', 'other'];
+
+export interface BlockInput {
+  reason: BlockedReason;
+  note: string;
+  blockerUserId?: string;
+  blockerTaskId?: string;
+  mentions?: string[];
+}
+
+/**
+ * Raises (or edits) a card's blocked flag. A new flag is stamped with the caller and
+ * the server time; editing an existing flag keeps both so the "stuck for" age holds.
+ */
+export async function setTaskBlocked(
+  task: Pick<Task, 'id' | 'boardId' | 'title' | 'blocked' | 'blockedBy' | 'blockedAt'>,
+  actorUid: string,
+  input: BlockInput
+): Promise<void> {
+  assertValidId(task.boardId, 'boardId');
+  assertValidId(task.id, 'taskId');
+  assertValidId(actorUid, 'actorUid');
+  if (!BLOCKED_REASON_KEYS.includes(input.reason)) throw new Error('Pick a reason for the block.');
+  const note = sanitizeText(input.note, LIMITS.BLOCKED_NOTE_MAX);
+  if (!note) throw new Error('Add a short note about what is blocking the card.');
+  const blockerUserId = input.blockerUserId && ID_REGEX.test(input.blockerUserId) ? input.blockerUserId : '';
+  const blockerTaskId =
+    input.blockerTaskId && ID_REGEX.test(input.blockerTaskId) && input.blockerTaskId !== task.id
+      ? input.blockerTaskId
+      : '';
+  const mentions = Array.from(new Set(input.mentions ?? []))
+    .filter((u) => ID_REGEX.test(u))
+    .slice(0, LIMITS.BLOCKED_MENTIONS_MAX);
+  const isEdit = task.blocked === true && Boolean(task.blockedBy) && Boolean(task.blockedAt);
+
+  const path = `boards/${task.boardId}/tasks/${task.id}`;
+  try {
+    await updateDoc(doc(db, 'boards', task.boardId, 'tasks', task.id), {
+      blocked: true,
+      blockedReason: input.reason,
+      blockedNote: note,
+      blockedBy: isEdit ? task.blockedBy : actorUid,
+      blockedAt: isEdit ? task.blockedAt : serverTimestamp(),
+      blockerUserId,
+      blockerTaskId,
+      blockedMentions: mentions,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+  if (!isEdit) void logActivity(task.boardId, 'blocked', { id: task.id, title: task.title }, input.reason);
+}
+
+/** Clears a card's blocked flag and records how it was solved in the activity log. */
+export async function clearTaskBlocked(
+  task: Pick<Task, 'id' | 'boardId' | 'title'>,
+  resolution: string
+): Promise<void> {
+  assertValidId(task.boardId, 'boardId');
+  assertValidId(task.id, 'taskId');
+  const note = sanitizeText(resolution, LIMITS.UNBLOCK_NOTE_MAX);
+  if (!note) throw new Error('Add a one-line note on how the block was solved.');
+
+  const path = `boards/${task.boardId}/tasks/${task.id}`;
+  try {
+    await updateDoc(doc(db, 'boards', task.boardId, 'tasks', task.id), {
+      blocked: false,
+      blockedReason: '',
+      blockedNote: '',
+      blockedBy: '',
+      blockedAt: null,
+      blockerUserId: '',
+      blockerTaskId: '',
+      blockedMentions: [],
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+  void logActivity(task.boardId, 'unblocked', { id: task.id, title: task.title }, note);
+}
+
+/** Every blocked/unblocked entry on a board, oldest first (for block stats). */
+export async function fetchBlockHistory(boardId: string): Promise<ActivityEntry[]> {
+  assertValidId(boardId, 'boardId');
+  const snap = await getDocs(
+    query(collection(db, 'boards', boardId, 'activity'), where('action', 'in', ['blocked', 'unblocked']))
+  );
+  return snap.docs
+    .map((d) => d.data() as ActivityEntry)
+    .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0));
+}
+
+// ---------------------------------------------------------------------------
+// Prerequisites ("blocked by" links) and the board's gate column
+// ---------------------------------------------------------------------------
+
+/** Replaces a task's prerequisite list. Board Managers only (rules). Loops are checked by the caller. */
+export async function updateTaskPrerequisites(boardId: string, taskId: string, prerequisiteIds: string[]): Promise<void> {
+  assertValidId(boardId, 'boardId');
+  assertValidId(taskId, 'taskId');
+  const clean = Array.from(new Set(prerequisiteIds))
+    .filter((id) => ID_REGEX.test(id) && id !== taskId)
+    .slice(0, LIMITS.TASK_PREREQS_MAX);
+  const path = `boards/${boardId}/tasks/${taskId}`;
+  try {
+    await updateDoc(doc(db, 'boards', boardId, 'tasks', taskId), {
+      prerequisiteIds: clean,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/** Sets (or clears with '') the board's prerequisite gate column. Board Managers only (rules). */
+export async function setBoardPrereqGate(boardId: string, columnId: string): Promise<void> {
+  assertValidId(boardId, 'boardId');
+  if (columnId) assertValidId(columnId, 'columnId');
+  const path = `boards/${boardId}`;
+  try {
+    await updateDoc(doc(db, 'boards', boardId), {
+      prereqGateColumnId: columnId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
 }
 
 // ---------------------------------------------------------------------------

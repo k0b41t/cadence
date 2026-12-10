@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type DragEvent } from 'react';
-import { ArrowRightCircle, Plus, Settings2, ShieldCheck } from 'lucide-react';
+import { ArrowRightCircle, Lock, Plus, Settings2, ShieldCheck } from 'lucide-react';
 import { isPresetColumnColor, parseColumnColorToRgb } from '../lib/colorUtils';
 import {
   isColumnReviewGated,
@@ -26,6 +26,12 @@ interface KanbanColumnProps {
   draggedTaskId: string | null;
   dropTarget: { columnId: string; index: number } | null;
   isReviewBlockedDrop?: boolean;
+  /** The dragged task is waiting on prerequisites and this column is past the gate. */
+  isPrereqLockedDrop?: boolean;
+  /** This column is the board's prerequisite gate. */
+  isPrereqGate?: boolean;
+  /** Per-task "waiting on prerequisites" counts. */
+  waitingByTask?: Record<string, { count: number; blocked: number }>;
   onDragStartTask: (e: DragEvent<HTMLDivElement>, task: Task) => void;
   onDragEndTask: () => void;
   onDragOverColumn: (e: DragEvent<HTMLElement>, columnId: string, index: number) => void;
@@ -93,7 +99,10 @@ export function KanbanColumn({
   taskZoom = 1,
   draggedTaskId,
   dropTarget,
-  isReviewBlockedDrop = false,
+  isReviewBlockedDrop: isReviewOnlyBlockedDrop = false,
+  isPrereqLockedDrop = false,
+  isPrereqGate = false,
+  waitingByTask,
   onDragStartTask,
   onDragEndTask,
   onDragOverColumn,
@@ -105,6 +114,7 @@ export function KanbanColumn({
   onQuickCreateTask,
   onOpenColumnSettings,
 }: KanbanColumnProps) {
+  const isReviewBlockedDrop = isReviewOnlyBlockedDrop || isPrereqLockedDrop;
   const [adding, setAdding] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -239,6 +249,14 @@ export function KanbanColumn({
               <ArrowRightCircle className="w-3.5 h-3.5" />
             </span>
           )}
+          {isPrereqGate && (
+            <span
+              title="Prerequisite gate: tasks waiting on unfinished prerequisites can't enter this column or later ones"
+              className="inline-flex items-center text-amber-600/90 dark:text-amber-400/90 shrink-0"
+            >
+              <Lock className="w-3.5 h-3.5" />
+            </span>
+          )}
           {isColumnReviewGated(column) && (
             <span
               title="Requires tasks to be marked Reviewed before moving here"
@@ -258,7 +276,7 @@ export function KanbanColumn({
                   : 'text-blue-600 dark:text-blue-400'
               }`}
             >
-              {isReviewBlockedDrop ? 'Requires Reviewed' : 'Drop target'}
+              {isPrereqLockedDrop ? 'Locked: prerequisites' : isReviewBlockedDrop ? 'Requires Reviewed' : 'Drop target'}
             </span>
           )}
           {canManageColumns && (
@@ -367,6 +385,7 @@ export function KanbanColumn({
                     onClick={onSelectTask}
                     onToggleComplete={onToggleTaskComplete}
                     onToggleSubtask={onToggleSubtask}
+                    waiting={waitingByTask?.[task.id]}
                   />
                 </div>
               );

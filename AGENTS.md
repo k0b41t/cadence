@@ -111,6 +111,8 @@ Check that it is green before the owner merges.
 | `src/lib/kanbanService.ts` | Every Firestore read and write the app makes |
 | `src/lib/firebase.ts` | Firebase setup (applet config file or `VITE_FIREBASE_*` env) |
 | `src/types/kanban.ts` | Shared types, roles, and permission constants |
+| `src/lib/blocked.ts` | Blocked flags: weekday age, 24-hour escalation, notification and stats logic (all client-side) |
+| `src/lib/prerequisites.ts` | Prerequisite links, loop check, and the board's gate column check |
 | `firestore.rules` | All access control, as a template (large; see the limit below) |
 | `scripts/build-rules.mjs` | Fills the rules template into `build/firestore.rules` for deploy |
 | `firestore.rules.test.ts` | Emulator tests for the rules |
@@ -175,6 +177,18 @@ Check that it is green before the owner merges.
    app writes, update `firestore.rules`, `firestore.rules.test.ts`, and
    `security_spec.md` in the same change, or the write will be denied in
    production.
+
+## Things the app enforces, not the rules
+
+There is no server, so some behavior lives only in the browser. Keep it in mind
+before "fixing" a missing rule:
+
+- Blocked-card notifications and escalation (24 weekday hours) are worked out
+  from task fields whenever someone has the app open. Nothing is written.
+- The prerequisite gate column is strict in the app (drag, task edit, auto-move)
+  with a Board Manager / admin override. The rules only control who links
+  prerequisites and who sets the gate; checking every prerequisite on each move
+  would cost up to 10 extra reads per write. Loops are also prevented in the app.
 
 ## Deploy
 

@@ -907,6 +907,66 @@ async function runTests() {
   await assertFails(deleteDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_1')));
   await assertSucceeds(deleteDoc(doc(dbCreator, 'boards', 'board_1', 'activity', 'act_1')));
 
+  // Blocked flag (rules r9): editors, managers and the assignee raise and clear it.
+  const blockOn = (by: string, extra: Record<string, unknown> = {}) => ({
+    blocked: true, blockedReason: 'teammate', blockedNote: 'Waiting on @Viewer for the API keys', blockedBy: by,
+    blockedAt: serverTimestamp(), blockerUserId: MEMBER_VIEWER.uid, blockerTaskId: '', blockedMentions: [MEMBER_VIEWER.uid],
+    updatedAt: serverTimestamp(), ...extra,
+  });
+  const blockOff = {
+    blocked: false, blockedReason: '', blockedNote: '', blockedBy: '', blockedAt: null, blockerUserId: '',
+    blockerTaskId: '', blockedMentions: [], updatedAt: serverTimestamp(),
+  };
+  const task1 = () => doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1');
+  await assertSucceeds(updateDoc(task1(), blockOn(MEMBER_CONTRIB.uid)));
+  // Editing only the note keeps the original flagger and time.
+  await assertSucceeds(updateDoc(task1(), { blockedNote: 'Still waiting on keys', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(task1(), blockOff));
+  await assertFails(updateDoc(task1(), blockOn(MEMBER_CONTRIB.uid, { blockedReason: 'bored' })));
+  await assertFails(updateDoc(task1(), blockOn(MEMBER_CONTRIB.uid, { blockedNote: '' })));
+  await assertFails(updateDoc(task1(), blockOn(MEMBER_CONTRIB.uid, { blockedNote: 'x'.repeat(301) })));
+  await assertFails(updateDoc(task1(), blockOn(CREATOR.uid)));
+  await assertFails(updateDoc(task1(), blockOn(MEMBER_CONTRIB.uid, { blockerUserId: 'not_on_board_z' })));
+  await assertFails(updateDoc(task1(), blockOn(MEMBER_CONTRIB.uid, { blockerTaskId: 'task_missing' })));
+  await assertFails(updateDoc(task1(), blockOn(MEMBER_CONTRIB.uid, { blockerTaskId: 'task_1' })));
+  await assertFails(updateDoc(task1(), blockOn(MEMBER_CONTRIB.uid, { blockedMentions: Array.from({ length: 11 }, (_, k) => `u${k}`) })));
+  await assertFails(updateDoc(task1(), blockOn(MEMBER_CONTRIB.uid, { title: 'Mixed groups' })));
+  await assertFails(updateDoc(task1(), { ...blockOff, blocked: false, blockedNote: 'left over' }));
+  await assertSucceeds(updateDoc(task1(), blockOn(MEMBER_CONTRIB.uid, { blockerTaskId: 'task_sprint', blockerUserId: '' })));
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), blockOff));
+  // A viewer may flag only a card assigned to them.
+  await assertFails(updateDoc(doc(dbViewer, 'boards', 'board_1', 'tasks', 'task_1'), blockOn(MEMBER_VIEWER.uid, { blockerUserId: '', blockedMentions: [] })));
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), { assigneeId: MEMBER_VIEWER.uid, updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(dbViewer, 'boards', 'board_1', 'tasks', 'task_1'), blockOn(MEMBER_VIEWER.uid, { blockerUserId: '', blockedMentions: [] })));
+  await assertFails(updateDoc(doc(dbViewer, 'boards', 'board_1', 'tasks', 'task_1'), { title: 'Viewer edit', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(dbViewer, 'boards', 'board_1', 'tasks', 'task_1'), blockOff));
+  await assertSucceeds(updateDoc(doc(dbAdmin, 'boards', 'board_1', 'tasks', 'task_1'), blockOn(ADMIN.uid)));
+  await assertFails(updateDoc(doc(dbAdmin, 'boards', 'board_1', 'tasks', 'task_1'), blockOn(ADMIN.uid, { blockedReason: 'bored' })));
+  await assertSucceeds(updateDoc(doc(dbAdmin, 'boards', 'board_1', 'tasks', 'task_1'), { ...blockOff, assigneeId: '' }));
+  await assertSucceeds(setDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_block'), activity('act_block', MEMBER_CONTRIB.uid, { action: 'blocked', detail: 'teammate' })));
+  await assertSucceeds(setDoc(doc(dbContrib, 'boards', 'board_1', 'activity', 'act_unblock'), activity('act_unblock', MEMBER_CONTRIB.uid, { action: 'unblocked', detail: 'Got the keys from IT' })));
+  // Block stats read the board's blocked/unblocked history.
+  await assertSucceeds(getDocs(query(collection(dbViewer, 'boards', 'board_1', 'activity'), where('action', 'in', ['blocked', 'unblocked']))));
+  await assertFails(getDocs(query(collection(dbStranger, 'boards', 'board_1', 'activity'), where('action', 'in', ['blocked', 'unblocked']))));
+
+  // Prerequisites (rules r10): Board Managers link "blocked by" tasks and pick the gate column.
+  const prereqs = (ids: string[]) => ({ prerequisiteIds: ids, updatedAt: serverTimestamp() });
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_sprint'])));
+  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_sprint', 'task_x'])));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_sprint'])));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_1'])));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(Array.from({ length: 11 }, (_, k) => `t${k}`))));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), { ...prereqs([]), title: 'Mixed groups' }));
+  await assertFails(updateDoc(doc(dbAdmin, 'boards', 'board_1', 'tasks', 'task_1'), prereqs(['task_1'])));
+  await assertSucceeds(updateDoc(doc(dbAdmin, 'boards', 'board_1', 'tasks', 'task_1'), prereqs([])));
+  const gate = (col: string) => ({ prereqGateColumnId: col, updatedAt: serverTimestamp() });
+  await assertSucceeds(updateDoc(doc(dbManager, 'boards', 'board_1'), gate('col_1')));
+  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1'), gate('')));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1'), gate('col_1')));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), gate('col_missing')));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_1'), { ...gate('col_1'), title: 'Renamed by manager' }));
+  await assertFails(updateDoc(doc(dbManager, 'boards', 'board_archived'), gate('')));
+
   await testEnv.cleanup();
 }
 

@@ -78,6 +78,10 @@ export const LIMITS = {
   SPRINT_NAME_MAX: 60,
   SPRINT_GOAL_MAX: 300,
   STORY_POINTS_MAX: 100,
+  BLOCKED_NOTE_MAX: 300,
+  TASK_PREREQS_MAX: 10,
+  BLOCKED_MENTIONS_MAX: 10,
+  UNBLOCK_NOTE_MAX: 200,
   ACTIVITY_FEED_MAX: 150,
   INVITE_LABEL_MAX: 60,
   WHITELIST_LABEL_MAX: 80,
@@ -398,6 +402,11 @@ export interface Board {
   surfaceOpacityEnabled?: boolean;
   surfaceOpacity?: number;
   customRoles?: BoardCustomRole[];
+  /**
+   * Prerequisite gate: tasks with unfinished prerequisites can't move into this
+   * column or any column after it. '' or missing = no gate.
+   */
+  prereqGateColumnId?: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
@@ -538,9 +547,33 @@ export interface Task {
   sprintId?: string;
   /** Story point estimate; 0 or missing = not estimated. */
   storyPoints?: number;
+  /** Tasks that must be done before this one can pass the board's gate column ("Blocked by"). */
+  prerequisiteIds?: string[];
+  /** Blocked flag: raised by the assignee or an editor when work hits a wall. */
+  blocked?: boolean;
+  blockedReason?: BlockedReason | '';
+  blockedNote?: string;
+  /** Who raised the flag. */
+  blockedBy?: string;
+  blockedAt?: Timestamp | null;
+  /** Optional teammate the card is waiting on. */
+  blockerUserId?: string;
+  /** Optional task on the same board that the card is waiting on. */
+  blockerTaskId?: string;
+  /** UIDs @mentioned in the block note. */
+  blockedMentions?: string[];
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
+
+export type BlockedReason = 'teammate' | 'technical' | 'requirements' | 'other';
+
+export const BLOCKED_REASONS: Record<BlockedReason, string> = {
+  teammate: 'Waiting on a teammate',
+  technical: 'Technical problem',
+  requirements: 'Unclear requirements',
+  other: 'Other',
+};
 
 export type SprintStatus = 'planned' | 'active' | 'closed';
 
@@ -600,12 +633,15 @@ export type ActivityAction =
   | 'reviewer_set'
   | 'reviewed'
   | 'unreviewed'
-  | 'deleted';
+  | 'deleted'
+  | 'blocked'
+  | 'unblocked';
 
 /**
  * One entry in a board's activity log (boards/{boardId}/activity). Written by the
  * app after a task change succeeds. The rules guarantee actorId is the signed-in
- * user; `detail` holds a column id (moved) or user id (assigned, reviewer_set).
+ * user; `detail` holds a column id (moved), a user id (assigned, reviewer_set),
+ * the block reason key (blocked) or how the block was solved (unblocked).
  */
 export interface ActivityEntry {
   id: string;

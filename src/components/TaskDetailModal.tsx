@@ -52,6 +52,9 @@ import {
   type TaskMessage,
   type TaskMilestone,
 } from '../types/kanban';
+import { BlockedPanel } from './BlockedPanel';
+import { PrerequisitesPanel } from './PrerequisitesPanel';
+import { checkPrereqGate } from '../lib/prerequisites';
 import { activeMentionQuery, extractMentionUids, insertMention, splitMentions, type MentionPerson } from '../lib/mentions';
 
 interface TaskDetailModalProps {
@@ -70,6 +73,9 @@ interface TaskDetailModalProps {
   canDeleteTasks: boolean;
   canAssignTasks: boolean;
   roleLabel?: string;
+  /** Board Manager rights: link prerequisites and override the prerequisite gate. */
+  canManageColumns?: boolean;
+  onOpenTask?: (taskId: string) => void;
   initialFocusChat?: boolean;
   onToggleSubtask?: (task: Task, subtask: Subtask, currentSubtasks: Subtask[]) => Promise<void> | void;
   onClose: () => void;
@@ -154,6 +160,8 @@ export function TaskDetailModal({
   canDeleteTasks,
   canAssignTasks,
   roleLabel,
+  canManageColumns = false,
+  onOpenTask,
   initialFocusChat = false,
   onToggleSubtask,
   onClose,
@@ -377,6 +385,11 @@ export function TaskDetailModal({
     setMilestoneDate('');
   };
 
+  const boardTaskById = useMemo(() => new Map(allTasks.map((t) => [t.id, t])), [allTasks]);
+  const canOverrideGate = isAdmin || canManageColumns;
+  const prereqGateFor = (targetColumnId: string) =>
+    checkPrereqGate(task, targetColumnId, board, columns, boardTaskById);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEditTasks || saving) return;
@@ -389,6 +402,13 @@ export function TaskDetailModal({
     if (targetCol && targetCol.id !== task.columnId && isColumnReviewGated(targetCol) && !reviewed) {
       setErrorMsg(
         `Mark this task as Reviewed in the Review & Sign-Off section below before moving it to "${targetCol.title}".`
+      );
+      return;
+    }
+
+    if (targetCol && prereqGateFor(targetCol.id).waitingOn.length > 0 && !canOverrideGate) {
+      setErrorMsg(
+        `This task is waiting on unfinished prerequisites, so it can't move to "${targetCol.title}" yet. Ask a Board Manager if it needs an exception.`
       );
       return;
     }
@@ -712,6 +732,26 @@ export function TaskDetailModal({
             </div>
           )}
 
+          <BlockedPanel
+            uid={uid}
+            task={task}
+            boardTasks={allTasks}
+            people={mentionPeople}
+            canFlag={
+              isAdmin ||
+              (board.status === 'active' && (canEditTasks || canAssignTasks || (Boolean(task.assigneeId) && task.assigneeId === uid)))
+            }
+          />
+
+          <PrerequisitesPanel
+            board={board}
+            task={task}
+            columns={columns}
+            boardTasks={allTasks}
+            canManage={isAdmin || (board.status === 'active' && canManageColumns)}
+            onOpenTask={onOpenTask}
+          />
+
           <form id="task-edit-form" onSubmit={handleSave} className="space-y-5">
             <div className="space-y-1.5">
               <label htmlFor="task-title-input" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
@@ -750,13 +790,23 @@ export function TaskDetailModal({
                 >
                   {columns.map((c) => {
                     const gated = c.id !== task.columnId && isColumnReviewGated(c) && !reviewed;
+                    const locked = !prereqGateFor(c.id).allowed;
                     return (
-                      <option key={c.id} value={c.id}>
-                        {gated ? `${c.title} (requires Reviewed)` : c.title}
+                      <option key={c.id} value={c.id} disabled={locked && !canOverrideGate}>
+                        {locked
+                          ? `${c.title} (locked: waiting on prerequisites)`
+                          : gated
+                            ? `${c.title} (requires Reviewed)`
+                            : c.title}
                       </option>
                     );
                   })}
                 </select>
+                {selectedTargetColumn && !prereqGateFor(selectedTargetColumn.id).allowed && canOverrideGate && (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                    Prerequisites aren&apos;t done. Saving overrides the gate (Board Manager / teacher only).
+                  </p>
+                )}
                 {isReviewBlockedColumn && selectedTargetColumn && (
                   <p className="text-[11px] text-amber-600 dark:text-amber-400">
                     Mark this task as Reviewed below before moving to {selectedTargetColumn.title}.
