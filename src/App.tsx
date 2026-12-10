@@ -1487,7 +1487,7 @@ function WorkspaceApp() {
         onSignOut={handleSignOut}
       />
 
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <div className="cadence-workspace-column flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top Workspace Header */}
         <header className="cadence-app-header h-14 px-4 sm:px-6 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -2011,7 +2011,7 @@ function WorkspaceApp() {
         ) : (
         <main
           style={boardCanvasStyle}
-          className={`flex-1 p-4 sm:p-6 ${
+          className={`cadence-board-canvas flex-1 p-4 sm:p-6 ${
             activeBoard && viewMode === 'calendar'
               ? 'overflow-hidden flex flex-col'
               : 'overflow-x-auto overflow-y-hidden'

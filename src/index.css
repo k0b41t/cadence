@@ -361,14 +361,46 @@
       0 1px 2px var(--fx-drop);
   }
 
+  /* Monitor bezel: the sidebar, top bar and the strip around the board are
+     one continuous frame, and the board is a screen recessed into it. */
+  html[data-cadence-effect='embossed'] .cadence-workspace-column {
+    background-color: var(--cadence-surface-white, #ffffff);
+  }
+
+  html.dark[data-cadence-effect='embossed'] .cadence-workspace-column {
+    background-color: var(--color-slate-900, #0f172a);
+  }
+
   html[data-cadence-effect='embossed'] .cadence-app-header {
-    box-shadow:
-      inset 0 1px 0 var(--fx-bevel-hi),
-      0 4px 12px -4px var(--fx-drop-deep);
+    box-shadow: inset 0 1px 0 var(--fx-bevel-hi);
   }
 
   html[data-cadence-effect='embossed'] .cadence-sidebar {
-    box-shadow: 8px 0 20px -10px var(--fx-drop-deep);
+    box-shadow: inset 0 1px 0 var(--fx-bevel-hi);
+  }
+
+  html[data-cadence-effect='embossed'] .cadence-board-canvas {
+    margin: 2px 12px 12px;
+    border-radius: 14px;
+    background-color: var(--color-slate-50, #f8fafc);
+    box-shadow:
+      inset 0 0 0 1px var(--fx-bevel-lo),
+      inset 0 6px 14px -2px var(--fx-drop-deep),
+      inset 4px 0 12px -4px var(--fx-drop),
+      inset 0 0 40px -6px var(--fx-drop),
+      0 1px 0 var(--fx-bevel-hi),
+      0 -1px 0 var(--fx-bevel-lo);
+  }
+
+  html.dark[data-cadence-effect='embossed'] .cadence-board-canvas {
+    background-color: var(--color-slate-950, #020617);
+  }
+
+  @media (max-width: 640px) {
+    html[data-cadence-effect='embossed'] .cadence-board-canvas {
+      margin: 2px 6px 6px;
+      border-radius: 10px;
+    }
   }
 
   html[data-cadence-effect='embossed'] [role='dialog'] {
