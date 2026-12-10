@@ -91,7 +91,7 @@ which is what `firebase.json` deploys.
 | Dev server (port 3000) | `npm run dev` |
 | Type check ("lint") | `npm run lint` |
 | Production build | `npm run build` |
-| Rules tests | see [Firestore rules](#firestore-rules-required-workflow) below |
+| Rules tests + expression headroom | `npm run test:rules` (setup in [Firestore rules](#firestore-rules-required-workflow) below) |
 | Fill rules template from `.env.local` | `npm run rules:build` (part of `deploy:prod`) |
 | Deploy (owner only) | `npm run deploy:prod` |
 
@@ -122,8 +122,13 @@ There is no CI, so nothing else will catch a broken build before the owner deplo
 
    ```
    npm install --no-save --legacy-peer-deps firebase-tools @firebase/rules-unit-testing tsx
-   npx firebase-tools emulators:exec --only firestore --project cadence-rbac-test "npx tsx firestore.rules.test.ts"
+   npm run test:rules
    ```
+
+   `test:rules` runs `firestore.rules.test.ts` and then `scripts/rules-headroom.ts`,
+   which measures how much of the 1,000-expression budget the heaviest task writes
+   leave free and fails below a minimum. Both read the rules template and fill the
+   placeholders with test values.
 
    Requires Java (JDK 21+). `--legacy-peer-deps` avoids a peer-dependency
    conflict with the app's `firebase` version. The run must exit with code 0.
@@ -143,6 +148,13 @@ There is no CI, so nothing else will catch a broken build before the owner deplo
    - Never call `request.resource.data.diff(resource.data).affectedKeys()` more
      than once per rule. Compute it once and pass it to helpers.
    - On update, validate only the fields that changed.
+   - Group task update keys (see `security_spec.md` section 3). A new task field
+     gets its own group instead of joining the big edit group.
+   - Check `npm run test:rules` headroom output before and after; do not let a
+     case drop below the minimum.
+   - When a request is **denied**, the emulator's explanation may also say
+     `maximum of 1000 expressions` because it explains every branch. That is
+     expected for denials. For **allowed** writes it is a real failure.
    - When a rule exceeds the limit, Firestore returns a generic
      `Missing or insufficient permissions`. It looks like a role bug but is not.
      The emulator output says `maximum of 1000 expressions`.

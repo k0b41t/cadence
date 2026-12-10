@@ -778,6 +778,24 @@ async function runTests() {
     })
   );
   await assertFails(updateDoc(doc(dbViewer, 'boards', 'board_1', 'tasks', 'task_1'), fullSave('')));
+  // Grouped update paths (rules r5): admins may save everything at once; members must
+  // stay within one key group, and each group still validates its own fields.
+  await assertSucceeds(updateDoc(doc(dbAdmin, 'boards', 'board_1', 'tasks', 'task_1'), { ...fullSave(CREATOR.uid), columnId: 'col_1', position: 4000 }));
+  await assertFails(
+    updateDoc(doc(dbManager, 'boards', 'board_1', 'tasks', 'task_1'), { title: 'Edit and move at once', position: 4500, updatedAt: serverTimestamp() })
+  );
+  await assertFails(
+    updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { columnId: 'col_missing', position: 10, updatedAt: serverTimestamp() })
+  );
+  await assertFails(
+    updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { reviewed: true, reviewedBy: MEMBER_MANAGER.uid, reviewedAt: '2026-12-10', updatedAt: serverTimestamp() })
+  );
+  await assertSucceeds(
+    updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { reviewed: true, reviewedBy: MEMBER_CONTRIB.uid, reviewedAt: '2026-12-10', updatedAt: serverTimestamp() })
+  );
+  await assertFails(
+    updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { title: '', updatedAt: serverTimestamp() })
+  );
   for (const [actor, actorDb] of [[MEMBER_MANAGER, dbManager], [CREATOR, dbCreator]] as const) {
     const bigTaskId = `task_big_${actor.uid}`;
     await assertSucceeds(

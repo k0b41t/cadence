@@ -16,7 +16,7 @@
 8. **Atomicity Guarantee**: Creating `/users/{uid}/boardRefs/{boardId}` during invite redemption requires `existsAfter(/databases/$(database)/documents/boards/$(boardId)/members/$(uid))` in the same batch.
 9. **Terminal State Locking**: Archived boards (`status == 'archived'`) block all non-admin updates to the board and all non-admin writes to columns, tasks, subtasks, messages, and invites.
 10. **Temporal Integrity & Immutability**: `createdAt == request.time` on create, immutable on update; `updatedAt == request.time` on create and update; `createdBy == request.auth.uid` on new task/column/subtask/invite creation.
-11. **Task Link & Milestone Integrity**: Task `links` are bounded to 8 items with `http(s)://` URLs (blocking `javascript:`/`data:` schemes), and `milestones`/`placedOnColumnAt`/`completedAt` enforce bounded `YYYY-MM-DD` dates and max 8 milestones.
+11. **Task Link & Milestone Integrity**: Task `links` and `milestones` are lists of at most 8 items and `tags` at most 5. Rules cannot loop over list items, so they check only that the first link uses an `http(s)://` URL; the app sanitizes every item on write and again on read (`normalizeStoredTask`), dropping any non-`http(s)` link. `placedOnColumnAt`/`completedAt`/`dueDate`/`reviewedAt` must be empty or `YYYY-MM-DD`.
 12. **Column Threshold Color & Notification Toggle Integrity**: Column `colorRules` are bounded to 6 rules with integer thresholds (`1..100`) and either preset color tokens (`slate`, `amber`, `red`, `emerald`, `blue`, `violet`) or strict 7-char hex RGB strings (`^#[0-9a-fA-F]{6}$`), and `Task.notificationsEnabled` is strictly boolean.
 13. **Access Whitelist, User Permissions & Join-Code Gate**: Only global admins (`isAdmin()`) or verified users with an active `/whitelist/{email}` document (`isAllowedWorkspaceUser()`) can initialize a user profile, register `emailLookup`, or participate in boards. Creating new `/boards/{boardId}` documents additionally requires `isAdmin()` or `whitelist/{email}.canCreateBoards == true` (`canUserCreateBoards()`). Only `isAdmin()` can list or modify `/whitelist` or `/accessCodes`. Verified users may redeem an active `/accessCodes/{codeId}` to create only their own `/whitelist/{email}` entry bound to that code's exact `label`, `canCreateBoards` permission, and `active: true` (cannot overwrite suspended entries or escalate `canCreateBoards`).
 
@@ -39,4 +39,18 @@
 15. **Unsafe Task Link Injection**: Board contributor attempts to attach a `javascript:alert(1)` link to a task. -> `PERMISSION_DENIED`
 16. **Column Color Rule Poisoning**: Board creator or manager attempts to inject an arbitrary color value (`expression(alert(1))`) or negative threshold into `Column.colorRules`. -> `PERMISSION_DENIED`
 17. **Unwhitelisted, Board-Creation Escalation & Forged Access-Code Bypass**: Verified user whose email is NOT in `/whitelist` attempts to create `/users/{uid}`, list `/whitelist` or `/accessCodes`, self-whitelist with an inactive/missing code, escalate `canCreateBoards: true` when redeeming a restricted code, create `/boards/{boardId}` when `canCreateBoards` is `false`, or re-activate a suspended whitelist entry. -> `PERMISSION_DENIED`
+
+## 3. Task update key groups (rules r5)
+
+A non-admin task update must change keys from exactly one group (plus `updatedAt`), and only that group's fields are validated:
+
+| Group | Keys | Needs |
+| --- | --- | --- |
+| move | `columnId`, `position`, `placedOnColumnAt` | `canEditTasks` (column must exist) |
+| edit | task detail fields incl. `assigneeId` | `canEditTasks`; changing the assignee also needs assign rights |
+| review | `reviewed`, `reviewedAt`, `reviewedBy` | `canEditTasks`; `reviewedBy` must be empty or the caller |
+| assign | `assigneeId` | assign rights (manager role or `canAssignTasks`) |
+| reviewer | `reviewerId` (+ review reset fields) | assign rights |
+
+Admins may change any mutable field in one write. New task fields should get their own group so the heaviest writes stay under the 1,000-expression limit (`npm run test:rules` measures the headroom).
 

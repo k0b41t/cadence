@@ -154,6 +154,40 @@ function sanitizeTaskLinks(links: TaskLink[] | undefined): TaskLink[] {
   return cleaned;
 }
 
+/**
+ * Cleans a task read from Firestore before the UI sees it. The rules bound list
+ * fields by length only (they cannot loop over items), so another client could
+ * store malformed tags, links or milestones. Drop anything unsafe or malformed,
+ * most importantly any link that is not http(s).
+ */
+export function normalizeStoredTask(raw: unknown): Task {
+  const task = raw as Task;
+  const tags = Array.isArray(task.tags)
+    ? task.tags.filter((t): t is string => typeof t === 'string' && t.length > 0).slice(0, LIMITS.TASK_TAGS_MAX)
+    : [];
+  const links = Array.isArray(task.links)
+    ? task.links.filter(
+        (l): l is TaskLink =>
+          !!l &&
+          typeof l === 'object' &&
+          typeof l.url === 'string' &&
+          /^https?:\/\/[^\s]+$/i.test(l.url) &&
+          typeof l.label === 'string'
+      )
+    : undefined;
+  const milestones = Array.isArray(task.milestones)
+    ? task.milestones.filter(
+        (m): m is TaskMilestone =>
+          !!m &&
+          typeof m === 'object' &&
+          typeof m.id === 'string' &&
+          typeof m.title === 'string' &&
+          typeof m.date === 'string'
+      )
+    : undefined;
+  return { ...task, tags, links, milestones };
+}
+
 function sanitizeTaskMilestones(milestones: TaskMilestone[] | undefined): TaskMilestone[] {
   if (!milestones || milestones.length === 0) return [];
   const cleaned: TaskMilestone[] = [];
@@ -566,7 +600,7 @@ export function subscribeTasks(boardId: string, onData: (tasks: Task[]) => void)
   return onSnapshot(
     collection(db, 'boards', boardId, 'tasks'),
     (snapshot) => {
-      const items = snapshot.docs.map((d) => d.data() as Task);
+      const items = snapshot.docs.map((d) => normalizeStoredTask(d.data()));
       items.sort((a, b) => a.position - b.position);
       onData(items);
     },
@@ -601,7 +635,7 @@ export function subscribeAllBoardsTasks(
       (snapshot) => {
         byBoard.set(
           board.id,
-          snapshot.docs.map((d) => d.data() as Task)
+          snapshot.docs.map((d) => normalizeStoredTask(d.data()))
         );
         emit();
       },
@@ -1267,7 +1301,7 @@ export async function cloneBoard(
     try {
       const taskSnaps = await getDocs(collection(db, 'boards', sourceBoard.id, 'tasks'));
       sourceTasks = taskSnaps.docs
-        .map((d) => d.data() as Task)
+        .map((d) => normalizeStoredTask(d.data()))
         .sort((a, b) => a.position - b.position);
     } catch (error) {
       handleFirestoreError(error, OperationType.LIST, `boards/${sourceBoard.id}/tasks`);
