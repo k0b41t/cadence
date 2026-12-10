@@ -594,6 +594,25 @@ export function subscribeAccessibleBoards(
   };
 }
 
+/** The caller's role on each board shared with them (from users/{uid}/boardRefs). */
+export function subscribeMyBoardRoles(
+  uid: string,
+  onData: (roles: Record<string, BoardRole>) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'users', uid, 'boardRefs'), where('userId', '==', uid)),
+    (snapshot) => {
+      const roles: Record<string, BoardRole> = {};
+      snapshot.docs.forEach((d) => {
+        const ref = d.data() as BoardRef;
+        roles[ref.boardId] = ref.role;
+      });
+      onData(roles);
+    },
+    (error) => console.warn('[cadence] Board roles unavailable', error)
+  );
+}
+
 export function subscribeColumns(boardId: string, onData: (columns: Column[]) => void): Unsubscribe {
   const path = `boards/${boardId}/columns`;
   return onSnapshot(

@@ -1,8 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AtSign, Bell, BellOff, CalendarClock, Flag, X } from 'lucide-react';
+import { AlertOctagon, AtSign, Bell, BellOff, CalendarClock, Flag, X } from 'lucide-react';
 import { getTodayDateKey, toggleTaskNotifications } from '../lib/kanbanService';
 import type { Board, Task, TaskMessage } from '../types/kanban';
 import { markMentionsSeen, mentionsOf } from '../lib/mentions';
+import { blockedReasonLabel, formatBlockDuration, markBlockedSeen, type BlockedAlertItem, type BlockedAlertWhy } from '../lib/blocked';
+
+const WHY_LABELS: Record<BlockedAlertWhy, string> = {
+  manager: 'You manage this board',
+  blocker: "It's waiting on you",
+  mention: 'You were @mentioned',
+  teacher: 'Teacher alert',
+};
 
 // Kept here too so existing imports from this file keep working.
 export { buildTaskNotifications, type TaskNotificationItem } from '../lib/notifications';
@@ -16,7 +24,8 @@ interface NotificationsModalProps {
   activeBoardCanEdit?: boolean;
   allTasks: Task[];
   allMessages?: TaskMessage[];
-  initialTab?: 'alerts' | 'mentions';
+  blockedAlerts?: BlockedAlertItem[];
+  initialTab?: 'alerts' | 'mentions' | 'blocked';
   onOpenTask: (boardId: string, taskId: string, focusChat?: boolean) => void;
   onClose: () => void;
 }
@@ -39,6 +48,7 @@ export function NotificationsModal({
   activeBoardCanEdit = false,
   allTasks,
   allMessages = [],
+  blockedAlerts = [],
   initialTab = 'alerts',
   onOpenTask,
   onClose,
@@ -46,7 +56,7 @@ export function NotificationsModal({
   const todayKey = useMemo(() => getTodayDateKey(), []);
   const [scope, setScope] = useState<'all' | 'current'>('all');
   const [leadDays, setLeadDays] = useState<3 | 7 | 14>(7);
-  const [tab, setTab] = useState<'alerts' | 'mentions' | 'muted'>(initialTab);
+  const [tab, setTab] = useState<'alerts' | 'mentions' | 'blocked' | 'muted'>(initialTab);
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -82,7 +92,13 @@ export function NotificationsModal({
 
   useEffect(() => {
     if (tab === 'mentions') markMentionsSeen(uid);
+    if (tab === 'blocked') markBlockedSeen(uid);
   }, [tab, uid]);
+
+  const blocked = useMemo(
+    () => (scope === 'current' && activeBoard ? blockedAlerts.filter((b) => b.board.id === activeBoard.id) : blockedAlerts),
+    [blockedAlerts, scope, activeBoard]
+  );
 
   const mutedTasks = useMemo(() => {
     return scopedTasks
@@ -173,6 +189,21 @@ export function NotificationsModal({
             <button
               type="button"
               role="tab"
+              aria-selected={tab === 'blocked'}
+              onClick={() => setTab('blocked')}
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                tab === 'blocked'
+                  ? 'bg-white dark:bg-slate-800 text-red-700 dark:text-red-300 font-semibold'
+                  : blocked.length > 0
+                    ? 'text-red-700 dark:text-red-400 hover:text-red-900 dark:hover:text-red-200'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              Blocked · {blocked.length}
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={tab === 'muted'}
               onClick={() => setTab('muted')}
               className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums ${
@@ -244,7 +275,44 @@ export function NotificationsModal({
 
         {/* List Body */}
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-          {tab === 'mentions' ? (
+          {tab === 'blocked' ? (
+            blocked.length === 0 ? (
+              <div className="px-6 py-12 text-center space-y-1.5">
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-200">Nothing blocked that needs you</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Blocked cards show up here for Board Managers, the person or task they wait on, and anyone @mentioned.
+                </p>
+              </div>
+            ) : (
+              blocked.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => onOpenTask(item.board.id, item.task.id)}
+                  className="w-full px-6 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors space-y-1 focus:outline-none"
+                >
+                  <div className="flex items-center gap-2 text-xs">
+                    <AlertOctagon className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0" />
+                    <span className="font-medium text-slate-900 dark:text-slate-100 truncate">{item.task.title}</span>
+                    {item.escalated && (
+                      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-red-600 text-white">
+                        Escalated
+                      </span>
+                    )}
+                    <span className="ml-auto shrink-0 font-mono tabular-nums text-red-700 dark:text-red-300">
+                      {formatBlockDuration(item.schoolMs)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 break-words">
+                    <span className="font-medium">{blockedReasonLabel(item.task.blockedReason)}:</span> {item.task.blockedNote}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {item.why.map((w) => WHY_LABELS[w]).join(' · ')} · {item.board.title}
+                  </p>
+                </button>
+              ))
+            )
+          ) : tab === 'mentions' ? (
             mentions.length === 0 ? (
               <div className="px-6 py-12 text-center space-y-1.5">
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-200">No mentions in the last 14 days</p>

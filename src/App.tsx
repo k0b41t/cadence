@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEven
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   ArrowRight,
+  AlertOctagon,
   AtSign,
   Bell,
   CalendarDays,
@@ -47,6 +48,7 @@ import { Sidebar } from './components/Sidebar';
 import { SignInView } from './components/SignInView';
 import { buildTaskNotifications } from './lib/notifications';
 import { getMentionsSeenAt, mentionsOf } from './lib/mentions';
+import { buildBlockedAlerts, getBlockedSeenAt } from './lib/blocked';
 import { sprintProgress } from './lib/sprints';
 import { resolveSafeBoardBackgroundUrl } from './lib/boardBackgrounds';
 import { auth } from './lib/firebase';
@@ -81,6 +83,7 @@ import {
   subscribeBoardMembers,
   subscribeBoardMessages,
   subscribeSprints,
+  subscribeMyBoardRoles,
   subscribeBoardSubtasks,
   subscribeColumns,
   subscribeMyWhitelistEntry,
@@ -102,6 +105,7 @@ import {
   type Board,
   type BoardBackground,
   type BoardMember,
+  type BoardRole,
   type Column,
   type PendingBoardJoinTarget,
   type Priority,
@@ -298,7 +302,10 @@ function WorkspaceApp() {
   // 'all' | 'backlog' | a sprint id
   const [sprintFilter, setSprintFilter] = useState<string>('all');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [notificationsTab, setNotificationsTab] = useState<'alerts' | 'mentions'>('alerts');
+  const [notificationsTab, setNotificationsTab] = useState<'alerts' | 'mentions' | 'blocked'>('alerts');
+  const [myBoardRoles, setMyBoardRoles] = useState<Record<string, BoardRole>>({});
+  // Re-evaluated every minute so blocked cards escalate while the app is open.
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const [docsOpen, setDocsOpen] = useState(false);
   const [joinModalState, setJoinModalState] = useState<{
     boardId?: string;
@@ -637,6 +644,20 @@ function WorkspaceApp() {
     };
   }, [user, workspaceReady, isBootstrapAdmin]);
 
+  useEffect(() => {
+    const id = window.setInterval(() => setClockNow(Date.now()), 60000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // My role on each shared board (for Board Manager blocked-card alerts)
+  useEffect(() => {
+    if (!user || !workspaceReady) {
+      setMyBoardRoles({});
+      return;
+    }
+    return subscribeMyBoardRoles(user.uid, setMyBoardRoles);
+  }, [user, workspaceReady]);
+
   // Keep whitelist status & canCreateBoards permission in sync in real time
   useEffect(() => {
     if (!user || !workspaceReady || isAdmin || !user.email) return;
@@ -920,6 +941,21 @@ function WorkspaceApp() {
     () => buildTaskNotifications(allTasks, boardMap, getTodayDateKey(), 7).length,
     [allTasks, boardMap]
   );
+
+  const blockedAlerts = useMemo(() => {
+    if (!user) return [];
+    const managed = new Set(
+      boards.filter((b) => b.ownerId === user.uid || myBoardRoles[b.id] === 'manager').map((b) => b.id)
+    );
+    return buildBlockedAlerts(allTasks, boardMap, { uid: user.uid, isAdmin, managedBoardIds: managed, now: clockNow });
+  }, [allTasks, boardMap, boards, myBoardRoles, user, isAdmin, clockNow]);
+
+  // Blocked alerts that are new (raised or escalated) since I last opened the Blocked tab.
+  const unseenBlockedCount = useMemo(() => {
+    if (!user || notificationsOpen) return 0;
+    const seenAt = getBlockedSeenAt(user.uid);
+    return blockedAlerts.filter((b) => b.since > seenAt).length;
+  }, [blockedAlerts, user, notificationsOpen]);
 
   // Mentions of me newer than the last time I opened the Mentions tab.
   const unseenMentionsCount = useMemo(() => {
@@ -1395,12 +1431,14 @@ function WorkspaceApp() {
             <button
               type="button"
               onClick={() => {
-                setNotificationsTab(unseenMentionsCount > 0 ? 'mentions' : 'alerts');
+                setNotificationsTab(unseenBlockedCount > 0 ? 'blocked' : unseenMentionsCount > 0 ? 'mentions' : 'alerts');
                 setNotificationsOpen(true);
               }}
               aria-label="Notifications"
               title={
-                unseenMentionsCount > 0
+                unseenBlockedCount > 0
+                  ? `Notifications (${unseenBlockedCount} new blocked card${unseenBlockedCount === 1 ? '' : 's'})`
+                  : unseenMentionsCount > 0
                   ? `Notifications (${unseenMentionsCount} new mention${unseenMentionsCount === 1 ? '' : 's'})`
                   : upcomingNotificationsCount > 0
                     ? `Notifications (${upcomingNotificationsCount} upcoming)`
@@ -1415,6 +1453,12 @@ function WorkspaceApp() {
               <Bell className="w-4 h-4 shrink-0" />
               {upcomingNotificationsCount > 0 && (
                 <span className="text-[11px] leading-none">{upcomingNotificationsCount}</span>
+              )}
+              {unseenBlockedCount > 0 && (
+                <span className="inline-flex items-center gap-0.5 text-[11px] leading-none text-red-700 dark:text-red-300">
+                  <AlertOctagon className="w-3 h-3" />
+                  {unseenBlockedCount}
+                </span>
               )}
               {unseenMentionsCount > 0 && (
                 <span className="inline-flex items-center gap-0.5 text-[11px] leading-none text-blue-700 dark:text-blue-300">
@@ -2030,6 +2074,7 @@ function WorkspaceApp() {
           activeBoardCanEdit={effectivePermissions.canEditTasks}
           allTasks={allTasks}
           allMessages={allMessages}
+          blockedAlerts={blockedAlerts}
           initialTab={notificationsTab}
           onOpenTask={handleOpenTaskFromNotification}
           onClose={() => setNotificationsOpen(false)}
