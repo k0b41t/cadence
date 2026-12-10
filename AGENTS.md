@@ -113,6 +113,7 @@ Check that it is green before the owner merges.
 | `src/types/kanban.ts` | Shared types, roles, and permission constants |
 | `src/lib/blocked.ts` | Blocked flags: weekday age, 24-hour escalation, notification and stats logic (all client-side) |
 | `src/lib/prerequisites.ts` | Prerequisite links, loop check, and the board's gate column check |
+| `src/lib/themePalette.ts`, `src/lib/themeEffects.ts` | Curated color themes (device-only) and UI Effects (glass, neon, grain, matte; saved on the user profile). Effect styles live in `src/index.css` under `data-cadence-effect` |
 | `firestore.rules` | All access control, as a template (large; see the limit below) |
 | `scripts/build-rules.mjs` | Fills the rules template into `build/firestore.rules` for deploy |
 | `firestore.rules.test.ts` | Emulator tests for the rules |
