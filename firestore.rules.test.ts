@@ -1024,7 +1024,7 @@ async function runTests() {
   // Columns before the gate stay open.
   await assertSucceeds(move(dbContrib, 'col_1'));
 
-  // UI Effects (rules r12): each user saves their own effect on their profile.
+  // UI Effects (rules r12, embossed added in r13): each user saves their own effect on their profile.
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'users', CREATOR.uid), {
       uid: CREATOR.uid,
@@ -1039,6 +1039,7 @@ async function runTests() {
   await assertSucceeds(
     updateDoc(creatorProfile, { theme: 'light', effect: 'neon', updatedAt: serverTimestamp() })
   );
+  await assertSucceeds(updateDoc(creatorProfile, { effect: 'embossed', updatedAt: serverTimestamp() }));
   await assertSucceeds(updateDoc(creatorProfile, { effect: 'none', updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(creatorProfile, { effect: 'sparkles', updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(creatorProfile, { effect: 42, updatedAt: serverTimestamp() }));
