@@ -91,6 +91,17 @@ export function TaskCard({
       </span>
     );
   }
+  if (task.storyPoints) {
+    metaItems.push(
+      <span
+        key="points"
+        title={`${task.storyPoints} story point${task.storyPoints === 1 ? '' : 's'}`}
+        className="inline-flex items-center px-1.5 rounded bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 font-mono tabular-nums"
+      >
+        {task.storyPoints} pt{task.storyPoints === 1 ? '' : 's'}
+      </span>
+    );
+  }
   if (prLinks.length > 0) {
     metaItems.push(
       <span

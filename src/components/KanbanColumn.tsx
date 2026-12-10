@@ -14,6 +14,8 @@ import { TaskCard } from './TaskCard';
 interface KanbanColumnProps {
   column: Column;
   tasks: Task[];
+  /** Sum of story points of the tasks shown (0 hides the badge). */
+  pointsTotal?: number;
   canCreateTasks: boolean;
   canEditTasks: boolean;
   canManageColumns: boolean;
@@ -81,6 +83,7 @@ const COLUMN_BG_MAP: Record<
 export function KanbanColumn({
   column,
   tasks,
+  pointsTotal = 0,
   canCreateTasks,
   canEditTasks,
   canManageColumns,
@@ -220,6 +223,14 @@ export function KanbanColumn({
           >
             {column.wipLimit > 0 ? `${tasks.length}/${column.wipLimit}` : `${tasks.length}`}
           </span>
+          {pointsTotal > 0 && (
+            <span
+              title={`${pointsTotal} story points in this column`}
+              className="text-[11px] font-mono tabular-nums text-violet-700 dark:text-violet-300 bg-violet-50 dark:bg-violet-950/40 px-1.5 rounded whitespace-nowrap shrink-0"
+            >
+              {pointsTotal} pts
+            </span>
+          )}
           {column.autoMoveOnComplete && (
             <span
               title="Auto-moves tasks when all checklist items are checked"

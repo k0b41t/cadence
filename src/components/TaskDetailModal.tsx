@@ -35,6 +35,7 @@ import {
   updateTaskAssignee,
   updateTaskDetails,
   updateTaskReviewer,
+  updateTaskPlanning,
 } from '../lib/kanbanService';
 import {
   isColumnReviewGated,
@@ -44,6 +45,8 @@ import {
   type Priority,
   type Subtask,
   type Task,
+  type Sprint,
+  STORY_POINT_OPTIONS,
   type TaskLink,
   type TaskLinkKind,
   type TaskMessage,
@@ -61,6 +64,7 @@ interface TaskDetailModalProps {
   allTasks: Task[];
   messages: TaskMessage[];
   assigneeOptions: Array<{ uid: string; label: string; shortName?: string }>;
+  sprints?: Sprint[];
   canCreateTasks: boolean;
   canEditTasks: boolean;
   canDeleteTasks: boolean;
@@ -153,6 +157,7 @@ export function TaskDetailModal({
   initialFocusChat = false,
   onToggleSubtask,
   onClose,
+  sprints = [],
 }: TaskDetailModalProps) {
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
@@ -194,6 +199,21 @@ export function TaskDetailModal({
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [savingPlanning, setSavingPlanning] = useState(false);
+
+  // Sprint and story points save immediately (their own rules key group).
+  const handlePlanningChange = async (input: { sprintId?: string; storyPoints?: number }) => {
+    if (!canEditTasks || savingPlanning) return;
+    setSavingPlanning(true);
+    setErrorMsg(null);
+    try {
+      await updateTaskPlanning(board.id, task.id, input);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to update sprint or story points.');
+    } finally {
+      setSavingPlanning(false);
+    }
+  };
 
   const chatSectionRef = useRef<HTMLDivElement | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
@@ -824,6 +844,51 @@ export function TaskDetailModal({
                   onChange={(e) => setDueDate(e.target.value)}
                   className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
                 />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label htmlFor="task-sprint-select" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Sprint
+                </label>
+                <select
+                  id="task-sprint-select"
+                  disabled={!canEditTasks || savingPlanning}
+                  value={task.sprintId && sprints.some((s) => s.id === task.sprintId) ? task.sprintId : ''}
+                  onChange={(e) => handlePlanningChange({ sprintId: e.target.value })}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
+                >
+                  <option value="">Backlog (no sprint)</option>
+                  {sprints.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {s.status === 'closed' ? ' (closed)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="task-points-select" className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Story points
+                </label>
+                <select
+                  id="task-points-select"
+                  disabled={!canEditTasks || savingPlanning}
+                  value={String(task.storyPoints ?? 0)}
+                  onChange={(e) => handlePlanningChange({ storyPoints: Number(e.target.value) })}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:opacity-60"
+                >
+                  <option value="0">Not estimated</option>
+                  {task.storyPoints && !(STORY_POINT_OPTIONS as readonly number[]).includes(task.storyPoints) ? (
+                    <option value={String(task.storyPoints)}>{task.storyPoints}</option>
+                  ) : null}
+                  {STORY_POINT_OPTIONS.map((pts) => (
+                    <option key={pts} value={String(pts)}>
+                      {pts}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

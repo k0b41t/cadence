@@ -61,6 +61,8 @@ import {
   type WhitelistEntry,
   type ActivityAction,
   type ActivityEntry,
+  type Sprint,
+  type SprintStatus,
 } from '../types/kanban';
 
 export function getTodayDateKey(): string {
@@ -1732,6 +1734,18 @@ export async function deleteBoard(boardId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, `boards/${boardId}/messages`);
   }
 
+  // Delete the board's sprints
+  try {
+    const sprintSnaps = await getDocs(collection(db, 'boards', boardId, 'sprints'));
+    if (!sprintSnaps.empty) {
+      const sprintBatch = writeBatch(db);
+      sprintSnaps.docs.forEach((sp) => sprintBatch.delete(sp.ref));
+      await sprintBatch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `boards/${boardId}/sprints`);
+  }
+
   // Delete the board's activity log
   try {
     const activitySnaps = await getDocs(collection(db, 'boards', boardId, 'activity'));
@@ -1976,6 +1990,125 @@ export function subscribeBoardActivity(
   );
 }
 
+// ---------------------------------------------------------------------------
+// Sprints & story points
+// ---------------------------------------------------------------------------
+
+export function subscribeSprints(boardId: string, onData: (sprints: Sprint[]) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'boards', boardId, 'sprints'),
+    (snapshot) => {
+      const items = snapshot.docs.map((d) => d.data() as Sprint);
+      // Active first, then planned, then closed; each by start date.
+      const rank: Record<SprintStatus, number> = { active: 0, planned: 1, closed: 2 };
+      items.sort((a, b) => rank[a.status] - rank[b.status] || a.startDate.localeCompare(b.startDate) || a.name.localeCompare(b.name));
+      onData(items);
+    },
+    (error) => {
+      console.warn('[cadence] Sprints unavailable', error);
+      onData([]);
+    }
+  );
+}
+
+export interface SprintInput {
+  name: string;
+  goal: string;
+  startDate: string;
+  endDate: string;
+  status: SprintStatus;
+}
+
+function cleanSprintInput(input: SprintInput) {
+  const name = sanitizeText(input.name, LIMITS.SPRINT_NAME_MAX);
+  if (!name) throw new Error('Sprint name cannot be empty.');
+  const startDate = sanitizeDateKey(input.startDate);
+  const endDate = sanitizeDateKey(input.endDate);
+  if (startDate && endDate && endDate < startDate) throw new Error('Sprint end date must be on or after its start date.');
+  return {
+    name,
+    goal: sanitizeText(input.goal, LIMITS.SPRINT_GOAL_MAX),
+    startDate,
+    endDate,
+    status: (['planned', 'active', 'closed'] as const).includes(input.status) ? input.status : 'planned',
+  };
+}
+
+export async function createSprint(actorUid: string, board: Board, input: SprintInput): Promise<string> {
+  assertValidId(actorUid, 'userId');
+  assertValidId(board.id, 'boardId');
+  const sprintId = generateId('spr');
+  const path = `boards/${board.id}/sprints/${sprintId}`;
+  try {
+    await setDoc(doc(db, 'boards', board.id, 'sprints', sprintId), {
+      id: sprintId,
+      boardId: board.id,
+      ownerId: board.ownerId,
+      ...cleanSprintInput(input),
+      createdBy: actorUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+  return sprintId;
+}
+
+export async function updateSprint(boardId: string, sprintId: string, input: SprintInput): Promise<void> {
+  assertValidId(boardId, 'boardId');
+  assertValidId(sprintId, 'sprintId');
+  const path = `boards/${boardId}/sprints/${sprintId}`;
+  try {
+    await updateDoc(doc(db, 'boards', boardId, 'sprints', sprintId), {
+      ...cleanSprintInput(input),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/** Deletes a sprint and moves its tasks back to the backlog. */
+export async function deleteSprint(boardId: string, sprintId: string, tasks: Task[]): Promise<void> {
+  assertValidId(boardId, 'boardId');
+  assertValidId(sprintId, 'sprintId');
+  for (const task of tasks.filter((t) => t.sprintId === sprintId)) {
+    await updateTaskPlanning(boardId, task.id, { sprintId: '' });
+  }
+  const path = `boards/${boardId}/sprints/${sprintId}`;
+  try {
+    await deleteDoc(doc(db, 'boards', boardId, 'sprints', sprintId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+/** Sets a task's sprint and/or story points (its own rules key group). */
+export async function updateTaskPlanning(
+  boardId: string,
+  taskId: string,
+  input: { sprintId?: string; storyPoints?: number }
+): Promise<void> {
+  assertValidId(boardId, 'boardId');
+  assertValidId(taskId, 'taskId');
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (input.sprintId !== undefined) {
+    if (input.sprintId) assertValidId(input.sprintId, 'sprintId');
+    payload.sprintId = input.sprintId;
+  }
+  if (input.storyPoints !== undefined) {
+    const pts = Math.round(input.storyPoints);
+    payload.storyPoints = Number.isFinite(pts) ? Math.max(0, Math.min(LIMITS.STORY_POINTS_MAX, pts)) : 0;
+  }
+  const path = `boards/${boardId}/tasks/${taskId}`;
+  try {
+    await updateDoc(doc(db, 'boards', boardId, 'tasks', taskId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function createTask(
   actorUid: string,
   board: Board,
@@ -1992,11 +2125,16 @@ export async function createTask(
     links?: TaskLink[];
     milestones?: TaskMilestone[];
     notificationsEnabled?: boolean;
+    sprintId?: string;
+    storyPoints?: number;
   }
 ): Promise<string> {
   assertValidId(actorUid, 'userId');
   assertValidId(board.id, 'boardId');
   assertValidId(columnId, 'columnId');
+  if (input.sprintId) {
+    assertValidId(input.sprintId, 'sprintId');
+  }
   if (input.assigneeId) {
     assertValidId(input.assigneeId, 'assigneeId');
   }
@@ -2027,6 +2165,8 @@ export async function createTask(
       links: sanitizeTaskLinks(input.links),
       milestones: sanitizeTaskMilestones(input.milestones),
       notificationsEnabled: input.notificationsEnabled ?? true,
+      ...(input.sprintId ? { sprintId: input.sprintId } : {}),
+      ...(input.storyPoints ? { storyPoints: Math.max(0, Math.min(LIMITS.STORY_POINTS_MAX, Math.round(input.storyPoints))) } : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });

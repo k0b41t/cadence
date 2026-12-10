@@ -25,6 +25,8 @@ interface CreateTaskModalProps {
   tasks: Task[];
   assigneeOptions: Array<{ uid: string; label: string }>;
   canAssignTasks: boolean;
+  /** Sprint chosen in the board's sprint filter; new tasks join it. */
+  defaultSprintId?: string;
   onClose: () => void;
 }
 
@@ -43,6 +45,7 @@ export function CreateTaskModal({
   tasks,
   assigneeOptions,
   canAssignTasks,
+  defaultSprintId,
   onClose,
 }: CreateTaskModalProps) {
   const [title, setTitle] = useState('');
@@ -154,6 +157,7 @@ export function CreateTaskModal({
         links: finalLinks,
         milestones: finalMilestones,
         notificationsEnabled,
+        sprintId: defaultSprintId,
       });
       onClose();
     } catch (err) {

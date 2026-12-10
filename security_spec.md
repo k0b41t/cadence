@@ -51,6 +51,7 @@ A non-admin task update must change keys from exactly one group (plus `updatedAt
 | review | `reviewed`, `reviewedAt`, `reviewedBy` | `canEditTasks`; `reviewedBy` must be empty or the caller |
 | assign | `assigneeId` | assign rights (manager role or `canAssignTasks`) |
 | reviewer | `reviewerId` (+ review reset fields) | assign rights |
+| planning | `sprintId`, `storyPoints` | `canEditTasks`; sprint must exist on the board, points are whole numbers 0-100 |
 
 Admins may change any mutable field in one write. New task fields should get their own group so the heaviest writes stay under the 1,000-expression limit (`npm run test:rules` measures the headroom).
 
@@ -61,4 +62,8 @@ Admins may change any mutable field in one write. New task fields should get the
 ## 5. Chat @mentions (rules r7)
 
 Task chat messages may carry an optional `mentions` list (at most 10 user ids) naming the teammates written as `@Name` in the text. The rules bound its type and size only; the app fills it from board members and shows mentions in each person's Notifications.
+
+## 6. Sprints and story points (rules r8)
+
+`/boards/{boardId}/sprints/{sprintId}` holds a board's sprints (`name`, `goal`, `startDate`, `endDate`, `status` planned/active/closed). Anyone with board access can read them. Board managers (`canManageColumns`), the board owner and admins create and edit them on active boards; the owner, admins and managers can delete them. Tasks may carry `sprintId` ('' = backlog; otherwise an existing sprint on the same board) and `storyPoints` (whole number 0-100). They change through the `planning` key group above.
 

@@ -38,6 +38,8 @@ const cases: Record<string, (db: (u: any) => any) => Promise<any>> = {
   managerMove: (db) => updateDoc(doc(db(M), 'boards/board_1/tasks/task_1'), { columnId: 'col_1', position: 5000, placedOnColumnAt: '2026-12-10', updatedAt: serverTimestamp() }),
   creatorBigCreate: (db) => setDoc(doc(db(C), 'boards/board_1/tasks/big_c'), bigTask('big_c', C.uid)),
   managerBigCreate: (db) => setDoc(doc(db(M), 'boards/board_1/tasks/big_m'), bigTask('big_m', M.uid)),
+  managerBigCreateInSprint: (db) => setDoc(doc(db(M), 'boards/board_1/tasks/big_s'), { ...bigTask('big_s', M.uid), sprintId: 'spr_1', storyPoints: 8 }),
+  contribPlanning: (db) => updateDoc(doc(db(CO), 'boards/board_1/tasks/task_1'), { sprintId: 'spr_1', storyPoints: 5, updatedAt: serverTimestamp() }),
 };
 
 async function seed(env: any) {
@@ -46,6 +48,7 @@ async function seed(env: any) {
     const db = ctx.firestore();
     const ts = serverTimestamp();
     await setDoc(doc(db, 'boards/board_1'), { id: 'board_1', ownerId: C.uid, title: 'B', description: '', status: 'active', createdAt: ts, updatedAt: ts });
+    await setDoc(doc(db, 'boards/board_1/sprints/spr_1'), { id: 'spr_1', boardId: 'board_1', ownerId: C.uid, name: 'S1', goal: '', startDate: '', endDate: '', status: 'active', createdBy: C.uid, createdAt: ts, updatedAt: ts });
     await setDoc(doc(db, 'boards/board_1/columns/col_1'), { id: 'col_1', boardId: 'board_1', ownerId: C.uid, createdBy: C.uid, title: 'To Do', position: 1000, wipLimit: 0, createdAt: ts, updatedAt: ts });
     await setDoc(doc(db, 'boards/board_1/tasks/task_1'), { id: 'task_1', boardId: 'board_1', columnId: 'col_1', ownerId: C.uid, createdBy: C.uid, assigneeId: '', title: 'T', description: '', priority: 'medium', position: 1000, tags: [], dueDate: '', completed: false, createdAt: ts, updatedAt: ts });
     for (const [u, role, assign] of [[CO, 'contributor', false], [M, 'manager', true]] as const) {

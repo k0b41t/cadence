@@ -75,6 +75,9 @@ export const LIMITS = {
   MESSAGE_TEXT_MAX: 1000,
   MESSAGE_MENTIONS_MAX: 10,
   ACTIVITY_DETAIL_MAX: 200,
+  SPRINT_NAME_MAX: 60,
+  SPRINT_GOAL_MAX: 300,
+  STORY_POINTS_MAX: 100,
   ACTIVITY_FEED_MAX: 150,
   INVITE_LABEL_MAX: 60,
   WHITELIST_LABEL_MAX: 80,
@@ -531,9 +534,33 @@ export interface Task {
   reviewed?: boolean;
   reviewedAt?: string;
   reviewedBy?: string;
+  /** Sprint this task is planned for; '' or missing = backlog. */
+  sprintId?: string;
+  /** Story point estimate; 0 or missing = not estimated. */
+  storyPoints?: number;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
 }
+
+export type SprintStatus = 'planned' | 'active' | 'closed';
+
+/** A time-boxed iteration on a board (boards/{boardId}/sprints). */
+export interface Sprint {
+  id: string;
+  boardId: string;
+  ownerId: string;
+  name: string;
+  goal: string;
+  startDate: string;
+  endDate: string;
+  status: SprintStatus;
+  createdBy: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+/** Fibonacci-style estimates offered in the UI (rules accept whole numbers 0-100). */
+export const STORY_POINT_OPTIONS = [1, 2, 3, 5, 8, 13, 21] as const;
 
 export interface Subtask {
   id: string;

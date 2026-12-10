@@ -10,6 +10,7 @@ import {
   Copy,
   Menu,
   History,
+  Target,
   MessageSquare,
   PanelLeftOpen,
   Plus,
@@ -26,6 +27,7 @@ import {
 import { AccessDeniedView } from './components/AccessDeniedView';
 import { AdminPage } from './components/AdminPage';
 import { ActivityModal } from './components/ActivityModal';
+import { SprintsModal, sprintProgress } from './components/SprintsModal';
 import { getMentionsSeenAt, mentionsOf } from './lib/mentions';
 import { AllChatsModal } from './components/AllChatsModal';
 import { BoardModal } from './components/BoardModal';
@@ -74,6 +76,7 @@ import {
   subscribeBoardBackgrounds,
   subscribeBoardMembers,
   subscribeBoardMessages,
+  subscribeSprints,
   subscribeBoardSubtasks,
   subscribeColumns,
   subscribeMyWhitelistEntry,
@@ -100,6 +103,7 @@ import {
   type Priority,
   type Subtask,
   type Task,
+  type Sprint,
   type TaskMessage,
   type ThemeMode,
   type UserProfile,
@@ -285,6 +289,10 @@ function WorkspaceApp() {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [allChatsOpen, setAllChatsOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [sprintsOpen, setSprintsOpen] = useState(false);
+  const [sprints, setSprints] = useState<Sprint[]>([]);
+  // 'all' | 'backlog' | a sprint id
+  const [sprintFilter, setSprintFilter] = useState<string>('all');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsTab, setNotificationsTab] = useState<'alerts' | 'mentions'>('alerts');
   const [docsOpen, setDocsOpen] = useState(false);
@@ -671,13 +679,26 @@ function WorkspaceApp() {
     const unsubTasks = subscribeTasks(activeBoardId, setTasks);
     const unsubMembers = subscribeBoardMembers(activeBoardId, setMembers);
     const unsubMessages = subscribeBoardMessages(activeBoardId, setBoardMessages);
+    const unsubSprints = subscribeSprints(activeBoardId, setSprints);
     return () => {
       unsubCols();
       unsubTasks();
       unsubMembers();
       unsubMessages();
+      unsubSprints();
     };
   }, [user, workspaceReady, activeBoardId]);
+
+  // Sprint filter belongs to one board.
+  useEffect(() => {
+    setSprintFilter('all');
+    if (!activeBoardId) setSprints([]);
+  }, [activeBoardId]);
+
+  const selectedSprint = useMemo(
+    () => sprints.find((s) => s.id === sprintFilter) ?? null,
+    [sprints, sprintFilter]
+  );
 
   const taskIdsKey = useMemo(() => tasks.map((t) => t.id).sort().join(','), [tasks]);
 
@@ -850,6 +871,8 @@ function WorkspaceApp() {
       if (hideCompleted && t.completed) return false;
       if (myTasksOnly && t.assigneeId !== user?.uid) return false;
       if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
+      if (sprintFilter === 'backlog' && t.sprintId && sprints.some((s) => s.id === t.sprintId)) return false;
+      if (sprintFilter !== 'all' && sprintFilter !== 'backlog' && t.sprintId !== sprintFilter) return false;
       if (q) {
         const matchesTitle = t.title.toLowerCase().includes(q);
         const matchesDesc = t.description.toLowerCase().includes(q);
@@ -861,7 +884,7 @@ function WorkspaceApp() {
       }
       return true;
     });
-  }, [tasks, hideCompleted, myTasksOnly, user?.uid, priorityFilter, searchQuery, assigneeNameMap]);
+  }, [tasks, hideCompleted, myTasksOnly, user?.uid, priorityFilter, sprintFilter, sprints, searchQuery, assigneeNameMap]);
 
   const completedCount = useMemo(() => tasks.filter((t) => t.completed).length, [tasks]);
 
@@ -981,6 +1004,7 @@ function WorkspaceApp() {
       title,
       position: maxPos + 1000,
       priority: 'medium',
+      sprintId: selectedSprint?.id,
     });
   };
 
@@ -1654,6 +1678,45 @@ function WorkspaceApp() {
             </div>
 
             <div className="flex items-center gap-3 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <select
+                  value={sprintFilter}
+                  onChange={(e) => setSprintFilter(e.target.value)}
+                  aria-label="Show tasks from sprint"
+                  title="Show tasks from a sprint"
+                  className="py-1.5 pl-2 pr-6 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 max-w-[160px]"
+                >
+                  <option value="all">All sprints</option>
+                  <option value="backlog">Backlog</option>
+                  {sprints.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {s.status === 'active' ? ' (active)' : s.status === 'closed' ? ' (closed)' : ''}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setSprintsOpen(true)}
+                  title="Plan sprints"
+                  className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+                >
+                  <Target className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">Sprints</span>
+                </button>
+                {selectedSprint && (() => {
+                  const p = sprintProgress(selectedSprint.id, tasks);
+                  return (
+                    <span
+                      className="hidden xl:inline text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap"
+                      title={selectedSprint.goal || undefined}
+                    >
+                      {p.done}/{p.total} pts{selectedSprint.endDate ? ` · ends ${selectedSprint.endDate}` : ''}
+                    </span>
+                  );
+                })()}
+              </div>
+
               <div
                 role="group"
                 aria-label="Workspace view"
@@ -1817,6 +1880,7 @@ function WorkspaceApp() {
                     key={col.id}
                     column={col}
                     tasks={colTasks}
+                    pointsTotal={colTasks.reduce((sum, t) => sum + (t.storyPoints ?? 0), 0)}
                     canCreateTasks={effectivePermissions.canCreateTasks}
                     canEditTasks={effectivePermissions.canEditTasks}
                     canManageColumns={effectivePermissions.canManageColumns}
@@ -1968,6 +2032,17 @@ function WorkspaceApp() {
         />
       )}
 
+      {sprintsOpen && activeBoard && user && (
+        <SprintsModal
+          uid={user.uid}
+          board={activeBoard}
+          sprints={sprints}
+          tasks={tasks}
+          canManage={isAdmin || (activeBoard.status === 'active' && effectivePermissions.canManageColumns)}
+          onClose={() => setSprintsOpen(false)}
+        />
+      )}
+
       {activityOpen && activeBoard && (
         <ActivityModal
           board={activeBoard}
@@ -2029,6 +2104,7 @@ function WorkspaceApp() {
           tasks={tasks}
           assigneeOptions={assigneeOptions}
           canAssignTasks={effectivePermissions.canAssignTasks}
+          defaultSprintId={selectedSprint?.id}
           onClose={() => setCreateTaskOpen(false)}
         />
       )}
@@ -2044,6 +2120,7 @@ function WorkspaceApp() {
           allTasks={tasks}
           messages={boardMessages}
           assigneeOptions={assigneeOptions}
+          sprints={sprints}
           canCreateTasks={effectivePermissions.canCreateTasks}
           canEditTasks={effectivePermissions.canEditTasks}
           canDeleteTasks={effectivePermissions.canDeleteTasks}

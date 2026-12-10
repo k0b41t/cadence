@@ -849,6 +849,40 @@ async function runTests() {
   );
   await assertFails(setDoc(doc(dbContrib, 'boards', 'board_1', 'messages', 'msg_mention_bad'), mentionMsg('msg_mention_bad', 'not-a-list' as unknown as string[])));
 
+  // Sprints + story points (rules r8): managers plan sprints; editors set sprint/points.
+  const sprint = (id: string, by: string, extra: Record<string, unknown> = {}) => ({
+    id, boardId: 'board_1', ownerId: CREATOR.uid, name: 'Sprint 1', goal: 'Ship login', startDate: '2026-12-01',
+    endDate: '2026-12-14', status: 'active', createdBy: by, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra,
+  });
+  await assertSucceeds(setDoc(doc(dbManager, 'boards', 'board_1', 'sprints', 'spr_1'), sprint('spr_1', MEMBER_MANAGER.uid)));
+  await assertFails(setDoc(doc(dbContrib, 'boards', 'board_1', 'sprints', 'spr_2'), sprint('spr_2', MEMBER_CONTRIB.uid)));
+  await assertFails(setDoc(doc(dbManager, 'boards', 'board_1', 'sprints', 'spr_3'), sprint('spr_3', MEMBER_MANAGER.uid, { status: 'someday' })));
+  await assertSucceeds(getDocs(collection(dbViewer, 'boards', 'board_1', 'sprints')));
+  await assertSucceeds(updateDoc(doc(dbCreator, 'boards', 'board_1', 'sprints', 'spr_1'), { status: 'closed', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'sprints', 'spr_1'), { name: 'Mine now', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { sprintId: 'spr_1', storyPoints: 5, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { sprintId: 'spr_missing', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { storyPoints: 2.5, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { storyPoints: 8, title: 'Mixed groups', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(dbViewer, 'boards', 'board_1', 'tasks', 'task_1'), { storyPoints: 3, updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_1'), { sprintId: '', storyPoints: 0, updatedAt: serverTimestamp() }));
+  await assertSucceeds(
+    setDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_sprint'), {
+      id: 'task_sprint', boardId: 'board_1', columnId: 'col_1', ownerId: CREATOR.uid, createdBy: MEMBER_CONTRIB.uid,
+      assigneeId: '', title: 'Planned task', description: '', priority: 'medium', position: 7000, tags: [], dueDate: '',
+      completed: false, sprintId: 'spr_1', storyPoints: 3, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    setDoc(doc(dbContrib, 'boards', 'board_1', 'tasks', 'task_sprint_bad'), {
+      id: 'task_sprint_bad', boardId: 'board_1', columnId: 'col_1', ownerId: CREATOR.uid, createdBy: MEMBER_CONTRIB.uid,
+      assigneeId: '', title: 'Planned task', description: '', priority: 'medium', position: 7000, tags: [], dueDate: '',
+      completed: false, sprintId: 'spr_nope', storyPoints: 3, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(deleteDoc(doc(dbContrib, 'boards', 'board_1', 'sprints', 'spr_1')));
+  await assertSucceeds(deleteDoc(doc(dbManager, 'boards', 'board_1', 'sprints', 'spr_1')));
+
   // Activity log (rules r6): members log their own changes; entries are append-only.
   const activity = (id: string, actorId: string, extra: Record<string, unknown> = {}) => ({
     id, boardId: 'board_1', actorId, actorName: 'Someone', action: 'moved', taskId: 'task_1',

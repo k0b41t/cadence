@@ -976,6 +976,8 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]*$"
         },
+        "sprintId": { "type": "string", "description": "Sprint id this task is planned for, or empty string for backlog." },
+        "storyPoints": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Story point estimate; 0 = not estimated." },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -1086,6 +1088,25 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "boardId", "actorId", "actorName", "action", "taskId", "taskTitle", "detail", "createdAt"]
+    },
+    "Sprint": {
+      "title": "Sprint",
+      "type": "object",
+      "description": "A time-boxed iteration on a board. Tasks join it through task.sprintId.",
+      "properties": {
+        "id": { "type": "string" },
+        "boardId": { "type": "string" },
+        "ownerId": { "type": "string", "description": "Board owner UID" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "goal": { "type": "string", "maxLength": 300 },
+        "startDate": { "type": "string", "description": "YYYY-MM-DD or empty" },
+        "endDate": { "type": "string", "description": "YYYY-MM-DD or empty" },
+        "status": { "type": "string", "enum": ["planned", "active", "closed"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boardId", "ownerId", "name", "goal", "startDate", "endDate", "status", "createdBy", "createdAt", "updatedAt"]
     },
     "TaskMessage": {
       "title": "TaskMessage",
@@ -1285,6 +1306,10 @@
     "/boards/{boardId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/TaskMessage" },
       "description": "Task chat log messages belonging to a Kanban board and linked to a task."
+    },
+    "/boards/{boardId}/sprints/{sprintId}": {
+      "schema": { "$ref": "#/entities/Sprint" },
+      "description": "Sprints (time-boxed iterations) planned on a board."
     },
     "/boards/{boardId}/activity/{activityId}": {
       "schema": { "$ref": "#/entities/ActivityEntry" },

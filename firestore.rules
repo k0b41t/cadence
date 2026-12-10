@@ -1,5 +1,5 @@
 rules_version = '2';
-// Cadence rules build: 2026-12-10-r7 (deploy check marker; comment only, no effect on access)
+// Cadence rules build: 2026-12-10-r8 (deploy check marker; comment only, no effect on access)
 // Template: the admin-email and school-domain placeholders below are filled from .env.local
 // by `npm run rules:build` into build/firestore.rules, which is what gets deployed.
 service cloud.firestore {
@@ -198,9 +198,10 @@ service cloud.firestore {
         && data.updatedAt == request.time
         && canCreateTaskAuthorized(boardId, data)
         && keys.hasAll(['id', 'boardId', 'columnId', 'ownerId', 'createdBy', 'assigneeId', 'title', 'description', 'priority', 'position', 'tags', 'dueDate', 'completed', 'createdAt', 'updatedAt'])
-        && keys.hasOnly(['id', 'boardId', 'columnId', 'ownerId', 'createdBy', 'assigneeId', 'title', 'description', 'priority', 'position', 'tags', 'dueDate', 'completed', 'placedOnColumnAt', 'completedAt', 'links', 'milestones', 'notificationsEnabled', 'reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'createdAt', 'updatedAt'])
+        && keys.hasOnly(['id', 'boardId', 'columnId', 'ownerId', 'createdBy', 'assigneeId', 'title', 'description', 'priority', 'position', 'tags', 'dueDate', 'completed', 'placedOnColumnAt', 'completedAt', 'links', 'milestones', 'notificationsEnabled', 'reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'sprintId', 'storyPoints', 'createdAt', 'updatedAt'])
         && isValidTask(data, boardId, taskId)
-        && exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(data.columnId));
+        && exists(/databases/$(database)/documents/boards/$(boardId)/columns/$(data.columnId))
+        && isValidTaskSprintRef(boardId, data.get('sprintId', ''));
     }
 
     function canCreateTaskAuthorized(boardId, data) {
@@ -236,6 +237,7 @@ service cloud.firestore {
     //   review: reviewed, reviewedAt, reviewedBy              (canEditTasks)
     //   assign: assigneeId                                    (assign)
     //   reviewer: reviewerId (+ review reset fields)          (assign)
+    //   planning: sprintId, storyPoints                       (canEditTasks)
     // Admins may change any mutable field; all changed fields are validated.
 
     function isValidTaskDates(data, keys) {
@@ -263,6 +265,11 @@ service cloud.firestore {
         && (!keys.hasAny(['links']) || isValidTaskLinks(data.links))
         && (!keys.hasAny(['milestones']) || isValidTaskMilestones(data.milestones))
         && (!keys.hasAny(['notificationsEnabled']) || data.notificationsEnabled is bool);
+    }
+
+    function isValidTaskPlanningChanges(data, keys, boardId) {
+      return (!keys.hasAny(['storyPoints']) || isValidStoryPoints(data.storyPoints))
+        && (!keys.hasAny(['sprintId']) || isValidTaskSprintRef(boardId, data.sprintId));
     }
 
     // reviewedBy may only be cleared or set to the caller (or left as it was).
@@ -297,6 +304,7 @@ service cloud.firestore {
             && isValidTaskMoveChanges(data, keys, boardId)
             && isValidTaskEditChanges(data, keys)
             && isValidTaskReviewChanges(data, keys)
+            && isValidTaskPlanningChanges(data, keys, boardId)
             && isValidTaskPersonChange(boardId, prev, keys, data, 'assigneeId')
             && isValidTaskPersonChange(boardId, prev, keys, data, 'reviewerId'))
           || canMemberOrOwnerUpdateTask(boardId, data, prev, keys)
@@ -322,6 +330,8 @@ service cloud.firestore {
             && isValidTaskPersonChange(boardId, prev, keys, data, 'assigneeId'))
           || (canEdit && keys.hasOnly(['reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
             && isValidTaskReviewChanges(data, keys))
+          || (canEdit && keys.hasOnly(['sprintId', 'storyPoints', 'updatedAt'])
+            && isValidTaskPlanningChanges(data, keys, boardId))
           || (canAssign && keys.hasOnly(['assigneeId', 'updatedAt'])
             && isValidTaskPersonChange(boardId, prev, keys, data, 'assigneeId'))
           || (canAssign && keys.hasOnly(['reviewerId', 'reviewed', 'reviewedAt', 'reviewedBy', 'updatedAt'])
@@ -657,7 +667,6 @@ service cloud.firestore {
       return data.id == taskId
         && data.boardId == boardId
         && isValidId(data.columnId)
-        && data.ownerId is string
         && isValidOptionalId(data.assigneeId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.description is string && data.description.size() <= 2000
@@ -674,7 +683,33 @@ service cloud.firestore {
         && isValidOptionalId(data.get('reviewerId', ''))
         && data.get('reviewed', false) is bool
         && isValidDateString(data.get('reviewedAt', ''))
-        && isValidOptionalId(data.get('reviewedBy', ''));
+        && isValidOptionalId(data.get('reviewedBy', ''))
+        && isValidStoryPoints(data.get('storyPoints', 0));
+    }
+
+    // Story points: whole numbers 0-100 (0 = not estimated). The app offers 1, 2, 3, 5, 8, 13, 21.
+    function isValidStoryPoints(points) {
+      return points is int && points >= 0 && points <= 100;
+    }
+
+    // '' = backlog (no sprint); otherwise the sprint must exist on this board. (No separate id
+    // format check: only real sprint documents exist under that path.)
+    function isValidTaskSprintRef(boardId, sprintId) {
+      return sprintId == ''
+        || (sprintId is string && exists(/databases/$(database)/documents/boards/$(boardId)/sprints/$(sprintId)));
+    }
+
+    function isValidSprint(data, boardId, sprintId) {
+      return data.keys().hasAll(['id', 'boardId', 'ownerId', 'name', 'goal', 'startDate', 'endDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'boardId', 'ownerId', 'name', 'goal', 'startDate', 'endDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id == sprintId
+        && data.boardId == boardId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.goal is string && data.goal.size() <= 300
+        && isValidDateString(data.startDate)
+        && isValidDateString(data.endDate)
+        && data.status in ['planned', 'active', 'closed']
+        && isValidId(data.createdBy);
     }
 
     function isValidSubtask(data, boardId, taskId, subtaskId) {
@@ -1448,6 +1483,39 @@ service cloud.firestore {
         allow delete: if isAllowedWorkspaceUser()
           && isValidId(boardId)
           && (isAdmin() || isBoardOwner(boardId));
+      }
+
+      // -----------------------------------------------------------------------
+      // Sprints: time-boxed iterations. Board managers (canManageColumns) plan
+      // them; everyone with board access can see them. Tasks point at a sprint
+      // through task.sprintId.
+      // -----------------------------------------------------------------------
+      match /sprints/{sprintId} {
+        allow get, list: if isSignedIn() && isValidId(boardId) && canAccessBoard(boardId);
+
+        allow create: if isAllowedWorkspaceUser()
+          && isValidId(boardId)
+          && isValidId(sprintId)
+          && isValidSprint(incoming(), boardId, sprintId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().ownerId == getBoard(boardId).data.ownerId
+          && (isAdmin() || (isBoardActive(boardId) && canManageColumnsOnBoard(boardId)));
+
+        allow update: if isAllowedWorkspaceUser()
+          && isValidId(boardId)
+          && isValidId(sprintId)
+          && isValidSprint(incoming(), boardId, sprintId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isAdmin() || (isBoardActive(boardId) && canManageColumnsOnBoard(boardId)));
+
+        allow delete: if isAllowedWorkspaceUser()
+          && isValidId(boardId)
+          && (isAdmin() || isBoardOwner(boardId) || (isBoardActive(boardId) && canManageColumnsOnBoard(boardId)));
       }
     }
   }
