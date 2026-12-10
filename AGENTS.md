@@ -96,7 +96,9 @@ which is what `firebase.json` deploys.
 | Deploy (owner only) | `npm run deploy:prod` |
 
 Before handing off any code change, `npm run lint` and `npm run build` must pass.
-There is no CI, so nothing else will catch a broken build before the owner deploys.
+GitHub Actions (`.github/workflows/checks.yml`) runs lint, build and
+`npm run test:rules` on every pull request and push to `main`. It never deploys.
+Check that it is green before the owner merges.
 
 ## Where things are
 
@@ -104,6 +106,8 @@ There is no CI, so nothing else will catch a broken build before the owner deplo
 | --- | --- |
 | `src/App.tsx` | App shell and most top-level state (large file) |
 | `src/components/` | React UI (modals, Kanban columns, task cards, admin page) |
+| `src/components/lazy.tsx` | On-demand loading for modals; import modals from here in `App.tsx` to keep the first download small |
+| `.github/workflows/checks.yml` | CI: lint, build, rules tests on every PR (no deploy) |
 | `src/lib/kanbanService.ts` | Every Firestore read and write the app makes |
 | `src/lib/firebase.ts` | Firebase setup (applet config file or `VITE_FIREBASE_*` env) |
 | `src/types/kanban.ts` | Shared types, roles, and permission constants |
